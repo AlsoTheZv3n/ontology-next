@@ -14,10 +14,11 @@ import java.util.UUID;
  * An object type with its properties, as the write and read paths need it.
  *
  * @param matchRules null if the type has none of its own
+ * @param lifecycle  null if objects can be changed from every state to every other
  */
 public record TypeDefinition(UUID id, String name, String displayName, String description,
                              UnknownProperties unknownProperties, int schemaVersion, List<Property> properties,
-                             MatchRules matchRules) {
+                             MatchRules matchRules, Lifecycle lifecycle) {
 
     /** @param unit what a number counts, such as CHF, % or a UCUM code; may be null */
     public record Property(String name, String displayName, PropertyDataType dataType, boolean primaryKey, boolean required,

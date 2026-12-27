@@ -20,7 +20,7 @@ import java.util.UUID;
 public class SchemaCatalog {
 
     private static final String TYPES = """
-            SELECT t.id, t.api_name, t.display_name, t.description, t.unknown_properties, t.match_rules,
+            SELECT t.id, t.api_name, t.display_name, t.description, t.unknown_properties, t.match_rules, t.lifecycle,
                    COALESCE((SELECT max(v.version) FROM schema_versions v WHERE v.object_type_id = t.id), 1) AS version,
                    COALESCE((SELECT jsonb_agg(jsonb_build_object(
                                 'name', p.api_name, 'displayName', p.display_name, 'dataType', p.data_type,
@@ -73,7 +73,8 @@ public class SchemaCatalog {
                 rs.getString("display_name"), rs.getString("description"),
                 UnknownProperties.valueOf(rs.getString("unknown_properties")), rs.getInt("version"),
                 mapper.readValue(rs.getString("properties"), new TypeReference<>() {}),
-                rs.getString("match_rules") == null ? null : mapper.readValue(rs.getString("match_rules"), MatchRules.class));
+                rs.getString("match_rules") == null ? null : mapper.readValue(rs.getString("match_rules"), MatchRules.class),
+                rs.getString("lifecycle") == null ? null : mapper.readValue(rs.getString("lifecycle"), Lifecycle.class));
     }
 
     private RowMapper<LinkDefinition> linkMapper() {

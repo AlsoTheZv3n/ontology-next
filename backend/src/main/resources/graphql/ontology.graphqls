@@ -9,8 +9,18 @@ type OntologyObject {
     links(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [LinkedObject!]!
     "Values of a metric in the order of time, at most the last 10000."
     observations(metric: String!, range: ObservationRange): [Observation!]!
+    "Where the object can go from its state. Empty if its type has no lifecycle."
+    transitions: [StateTransition!]!
     createdAt: DateTime!
     updatedAt: DateTime
+}
+
+type StateTransition {
+    "Null for an object that has no state yet."
+    from: String
+    to: String!
+    "Only this action can make the transition."
+    action: String
 }
 
 type ObjectLink {

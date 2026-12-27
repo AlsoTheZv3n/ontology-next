@@ -22,6 +22,6 @@ public record LinkDefinition(UUID id, String name, String displayName, String de
 
     /** For {@link PropertyValidator}: the properties of a link follow the same rules as those of an object. */
     public TypeDefinition asType() {
-        return new TypeDefinition(id, name, displayName, description, UnknownProperties.REJECT, 1, properties, null);
+        return new TypeDefinition(id, name, displayName, description, UnknownProperties.REJECT, 1, properties, null, null);
     }
 }

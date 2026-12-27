@@ -11,6 +11,7 @@ export interface LinkType {
   properties: { name: string; displayName: string; dataType: string }[]
 }
 export interface ObjectItem { id: string; objectType: string; properties: Properties; version: number; createdAt: string; updatedAt: string | null }
+export interface Lifecycle { property: string; initial: string; transitions: { from: string; to: string; action?: string }[] }
 export interface Metric { apiName: string; displayName: string; description?: string; unit?: string; monetary: boolean; frequency?: string; objectType?: string }
 export interface Observation {
   start: string | null; end: string; value: number; unit: string | null; currency: string | null; frequency: string | null; source: string | null; reference: string | null

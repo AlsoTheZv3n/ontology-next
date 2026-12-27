@@ -13,10 +13,11 @@ import java.util.Map;
  * Object types, link types and metrics as a document: for exports, templates and code generators.
  *
  * @param matchRules by name of the object type
+ * @param lifecycles by name of the object type
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SchemaBundle(List<RegisterObjectTypeCommand> objectTypes, List<Link> linkTypes, Map<String, MatchRules> matchRules,
-                           List<Metric> metrics) {
+                           List<Metric> metrics, Map<String, Lifecycle> lifecycles) {
 
     /** @param sourceType name of the object type at the beginning of the link */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -28,5 +29,6 @@ public record SchemaBundle(List<RegisterObjectTypeCommand> objectTypes, List<Lin
         linkTypes = linkTypes == null ? List.of() : linkTypes;
         matchRules = matchRules == null ? Map.of() : matchRules;
         metrics = metrics == null ? List.of() : metrics;
+        lifecycles = lifecycles == null ? Map.of() : lifecycles;
     }
 }

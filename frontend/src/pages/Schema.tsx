@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { api } from '@/lib/http'
 import { useLinkTypes, useMetrics, useObjectTypes } from '@/lib/schema'
 import { useSession } from '@/lib/session'
-import type { ObjectType } from '@/lib/types'
-import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Page, Select, Table, Tabs } from '@/ui'
+import type { Json, Lifecycle, ObjectType } from '@/lib/types'
+import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Page, Select, Table, Tabs, Textarea } from '@/ui'
 
 interface Template { id: string; version: number; name: string; description: string; category: string; objectTypes: number; linkTypes: number; metrics: number; installedVersion: number | null }
 const TYPES = ['STRING', 'INTEGER', 'DECIMAL', 'FLOAT', 'BOOLEAN', 'DATE', 'DATETIME', 'ENUM', 'GEO_POINT', 'CODED', 'QUANTITY', 'JSON', 'ARRAY']
@@ -43,7 +43,7 @@ function Types({ write }: { write: boolean }) {
         {write && <Button kind="primary" onClick={() => setCreating(true)}><Plus size={16} />New object type</Button>}
         {!type ? <Card><Empty>There are no object types yet. A template is a quick start.</Empty></Card> : <div className="grid gap-5 lg:grid-cols-[260px_1fr]">
           <Card padded={false}><ul>{list.map(t => <li key={t.id}><button type="button" onClick={() => setChosen(t.id)} className={`w-full cursor-pointer px-5 py-2.5 text-left text-sm hover:bg-surface-container ${t === type ? 'bg-surface-container font-medium' : ''}`}>{t.displayName}</button></li>)}</ul></Card>
-          <TypeCard key={type.id} type={type} write={write} />
+          <div className="space-y-5"><TypeCard key={type.id} type={type} write={write} /><States key={`s${type.id}`} type={type} write={write} /></div>
         </div>}
         {creating && <NewType onClose={() => setCreating(false)} />}
       </>
@@ -64,6 +64,34 @@ function TypeCard({ type, write }: { type: ObjectType; write: boolean }) {
           <td className="text-right">{write && <Button kind="ghost" onClick={() => { if (confirm(`Remove ${p.displayName}?`)) remove.mutate(p.id) }}>Remove</Button>}</td></tr>))}</Table>
       <div className="space-y-3 border-t border-outline-variant/20 p-5"><ErrorBox error={add.error ?? remove.error ?? retire.error} />
         {write && <form onSubmit={e => { e.preventDefault(); add.mutate(new FormData(e.currentTarget)) }}><PropertyFields /><Button type="submit" className="mt-3" disabled={add.isPending}>Add property</Button></form>}</div>
+    </Card>
+  )
+}
+
+/** The lifecycle of a type, in the form of docs/lifecycle.md. */
+function States({ type, write }: { type: ObjectType; write: boolean }) {
+  const path = `/api/v1/ontology/object-types/${type.id}/lifecycle`
+  const states = type.properties.find(p => p.dataType === 'ENUM')
+  const [text, setText] = useState<string | null>(null)
+  const lifecycle = useQuery({ queryKey: ['schema', 'lifecycle', type.id], queryFn: () => api<Lifecycle | undefined>(path).then(l => l ?? null) })
+  const save = useSchemaChange((body: string) => {
+    let parsed: Json
+    try { parsed = JSON.parse(body) as Json } catch { return Promise.reject(new Error('This has to be valid JSON')) }
+    return api(path, { method: 'PUT', body: parsed })
+  }, () => setText(null))
+  const remove = useSchemaChange(() => api(path, { method: 'DELETE' }))
+  const values = states?.enumValues ?? []
+  if (!states || (!write && !lifecycle.data)) return null
+  const proposal = { property: states.apiName, initial: values[0], transitions: values.slice(1).map((to, i) => ({ from: values[i], to })) }
+  return (
+    <Card title="States" padded={false} actions={write && lifecycle.data !== undefined && <><Button onClick={() => setText(JSON.stringify(lifecycle.data ?? proposal, null, 2))}>{lifecycle.data ? 'Change' : 'Define'}</Button>
+      {lifecycle.data && <Button onClick={() => { if (confirm('Let every change of the state through?')) remove.mutate(undefined) }}>Remove</Button>}</>}>
+      <Loaded query={lifecycle}>{l => !l ? <Empty>Objects can go from every state to every other.</Empty> : <Table head={['From', 'To', 'Through']}>
+        <tr><td className="text-on-surface-dim">new</td><td>{l.initial}</td><td>–</td></tr>
+        {l.transitions.map(t => <tr key={`${t.from}-${t.to}`}><td>{t.from}</td><td>{t.to}</td><td>{t.action ?? 'a change'}</td></tr>)}</Table>}</Loaded>
+      {remove.error && <div className="p-5"><ErrorBox error={remove.error} /></div>}
+      {text !== null && <Dialog title={`States of ${type.displayName}`} onClose={() => setText(null)} footer={<><Button onClick={() => setText(null)}>Cancel</Button><Button kind="primary" disabled={save.isPending} onClick={() => save.mutate(text)}>Save</Button></>}>
+        <Field label="Definition" hint="Described in docs/lifecycle.md"><Textarea rows={16} spellCheck={false} className="font-mono text-xs" value={text} onChange={e => setText(e.target.value)} /></Field><ErrorBox error={save.error} /></Dialog>}
     </Card>
   )
 }

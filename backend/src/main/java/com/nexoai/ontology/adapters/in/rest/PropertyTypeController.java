@@ -5,6 +5,7 @@ import com.nexoai.ontology.adapters.in.rest.dto.CreatePropertyTypeRequest;
 import com.nexoai.ontology.adapters.in.rest.dto.ObjectTypeResponse.PropertyTypeResponse;
 import com.nexoai.ontology.core.domain.PropertyType;
 import com.nexoai.ontology.core.domain.ports.in.ManagePropertyTypeUseCase;
+import com.nexoai.ontology.core.schema.LifecycleService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,7 @@ import java.util.UUID;
 public class PropertyTypeController {
 
     private final ManagePropertyTypeUseCase managePropertyUseCase;
+    private final LifecycleService lifecycles;
 
     @PostMapping
     @PreAuthorize("hasAuthority('schema:write')")
@@ -35,6 +37,7 @@ public class PropertyTypeController {
     public ResponseEntity<Void> removeProperty(
             @PathVariable UUID objectTypeId,
             @PathVariable UUID propertyId) {
+        lifecycles.requireUnused(objectTypeId, propertyId);
         managePropertyUseCase.removeProperty(objectTypeId, propertyId);
         return ResponseEntity.noContent().build();
     }

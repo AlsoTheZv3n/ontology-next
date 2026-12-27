@@ -31,7 +31,7 @@ class PropertyValidatorTest {
     }
 
     private static TypeDefinition type(UnknownProperties unknown, Property... properties) {
-        return new TypeDefinition(UUID.randomUUID(), "Thing", "Thing", null, unknown, 1, List.of(properties), null);
+        return new TypeDefinition(UUID.randomUUID(), "Thing", "Thing", null, unknown, 1, List.of(properties), null, null);
     }
 
     private static Property property(String name, PropertyDataType type, boolean required) {

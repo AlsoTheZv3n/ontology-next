@@ -1,6 +1,6 @@
 {
   "id": "helpdesk",
-  "version": 1,
+  "version": 2,
   "name": "Helpdesk",
   "description": "Support tickets",
   "category": "HELPDESK",
@@ -55,6 +55,38 @@
         ]
       }
     ],
-    "linkTypes": []
+    "linkTypes": [],
+    "lifecycles": {
+      "Ticket": {
+        "property": "status",
+        "initial": "open",
+        "transitions": [
+          {
+            "from": "open",
+            "to": "pending"
+          },
+          {
+            "from": "open",
+            "to": "solved"
+          },
+          {
+            "from": "pending",
+            "to": "open"
+          },
+          {
+            "from": "pending",
+            "to": "solved"
+          },
+          {
+            "from": "solved",
+            "to": "open"
+          },
+          {
+            "from": "solved",
+            "to": "closed"
+          }
+        ]
+      }
+    }
   }
 }

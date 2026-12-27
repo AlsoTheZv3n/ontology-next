@@ -47,6 +47,7 @@ export default function ObjectPage() {
     </>}>
       <ErrorBox error={remove.error ?? watch.error} />
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
+      <State object={o} />
       {tab === 'details' && <Card padded={false}><Table head={['Property', 'Value', 'Comes from', 'Since']}>
         {(type?.properties.map(p => [p.apiName, p.displayName] as const) ?? Object.keys(o.properties).map(k => [k, k] as const)).filter(([name]) => name in o.properties).map(([name, title]) => {
           const from = origin.get(name), value = o.properties[name]
@@ -64,6 +65,32 @@ export default function ObjectPage() {
       {tab === 'comments' && <Comments id={o.id} />}
       {editing && type && <Edit object={o} type={type} onClose={() => setEditing(false)} />}
     </Page>
+  )
+}
+
+/** The state of an object that has a lifecycle, and the ways out of it. */
+function State({ object }: { object: ObjectItem }) {
+  const queries = useQueryClient()
+  const { can } = useSession()
+  const state = useQuery({ queryKey: ['object', object.id, 'state', object.version], queryFn: () => api<{ property: string | null; state: string | null; transitions: { to: string; action?: string }[] }>(`/api/v1/objects/${object.id}/transitions`) })
+  const move = useMutation({
+    mutationFn: async ({ to, action }: { to: string; action?: string }) => {
+      if (!action) return api(`/api/v1/objects/${object.id}/transitions`, { body: { to, expectedVersion: object.version } })
+      const { executeAction: done } = await gql<{ executeAction: { status: string; message: string | null } }>('mutation($t: String!, $id: ID!, $p: JSON!) { executeAction(actionType: $t, objectId: $id, params: $p) { status message } }',
+        { t: action, id: object.id, p: { [state.data!.property!]: to } })
+      if (done.status === 'FAILED') throw new Error(done.message ?? 'The action failed')
+      return done.status === 'PENDING_APPROVAL' ? 'Somebody else has to approve this now.' : undefined
+    },
+    onSuccess: () => { queries.invalidateQueries({ queryKey: ['object', object.id] }); queries.invalidateQueries({ queryKey: ['actions'] }) },
+  })
+  if (!state.data?.property) return null
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-on-surface-dim">State</span><Badge tone="info">{state.data.state ?? 'none'}</Badge>
+        {state.data.transitions.filter(t => can(t.action ? 'actions:execute' : 'objects:write')).map(t => <Button key={t.to} disabled={move.isPending} onClick={() => move.mutate(t)}>to {t.to}</Button>)}
+        {typeof move.data === 'string' && <span role="status" className="text-on-surface-dim">{move.data}</span>}</div>
+      <ErrorBox error={move.error} />
+    </div>
   )
 }
 
@@ -161,7 +188,7 @@ function Values({ object }: { object: ObjectItem }) {
   return (
     <Loaded query={overview}>{list => {
       if (list.length === 0) return <Card><Empty>There are no values over time for this object.</Empty></Card>
-      const current = list.find(m => m.metric.apiName === chosen) ?? list[0]
+      const current = list.find(m => m.metric.apiName === chosen) ?? list.reduce((most, m) => m.count > most.count ? m : most)
       return (
         <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
           <Card title="Last values" padded={false}>

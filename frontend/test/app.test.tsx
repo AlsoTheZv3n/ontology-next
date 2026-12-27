@@ -195,6 +195,22 @@ test('the agent changes something only after a yes', async () => {
   expect((calls.at(-1)!.body as { variables: object }).variables).toEqual({ s: 's1', a: 'a1', approved: true })
 })
 
+test('an object goes to the next state, through an action where one is needed', async () => {
+  let version = 3
+  const calls = platform(c => {
+    if (c.path === '/api/v1/objects/o1') return { body: { ...object('o1', { name: 'Alder AG' }), version } }
+    if (c.path === '/api/v1/objects/o1/transitions' && c.method === 'GET') return { body: { property: 'status', state: version === 3 ? 'draft' : 'submitted', transitions: version === 3 ? [{ from: 'draft', to: 'submitted' }] : [{ from: 'submitted', to: 'paid', action: 'pay' }] } }
+    if (c.path === '/api/v1/objects/o1/transitions') { version = 4; return { body: {} } }
+    if (c.path === '/graphql') return { body: { data: { executeAction: { status: 'PENDING_APPROVAL', message: null } } } }
+  }, ['schema:read', 'objects:read', 'objects:write', 'actions:execute'])
+  open('/objects/o1')
+  await userEvent.click(await screen.findByRole('button', { name: 'to submitted' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'to paid' }))
+  expect(await screen.findByText('Somebody else has to approve this now.')).toBeTruthy()
+  expect(calls.find(c => c.path.endsWith('/transitions') && c.method === 'POST')!.body).toEqual({ to: 'submitted', expectedVersion: 3 })
+  expect((calls.find(c => c.path === '/graphql')!.body as { variables: object }).variables).toEqual({ t: 'pay', id: 'o1', p: { status: 'paid' } })
+})
+
 test('a page that fails says why', async () => {
   platform(c => c.path === '/api/v1/connectors' ? { status: 503, body: { detail: 'The database is being maintained' } } : undefined)
   open('/connectors')

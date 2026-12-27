@@ -255,6 +255,7 @@ public class ActionEngine {
             throw new OntologyException(ErrorCode.VALIDATION_FAILED, "The parameters do not fit " + type.targetType(),
                     result.violations(), null);
         }
+        if (object != null) ObjectWriter.transition(schema.type(type.targetTypeId()), object.getProperties(), result.properties(), ChangeSource.action(object.getId(), type.name()));
         return result.properties();
     }
 

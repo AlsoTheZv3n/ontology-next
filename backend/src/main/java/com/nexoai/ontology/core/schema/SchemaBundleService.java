@@ -41,6 +41,7 @@ public class SchemaBundleService {
     private final ManageLinkTypeUseCase manageLinks;
     private final SchemaCatalog schema;
     private final MatchRuleService matchRules;
+    private final LifecycleService lifecycles;
     private final MetricCatalog metrics;
 
     @Transactional(readOnly = true)
@@ -59,7 +60,9 @@ public class SchemaBundleService {
                                 p.required(), false, p.defaultValue(), p.description(), p.enumValues(), p.unit(), p.sensitivity())).toList())).toList();
         Map<String, MatchRules> rules = new TreeMap<>();
         schema.types().stream().filter(t -> t.matchRules() != null).forEach(t -> rules.put(t.name(), t.matchRules()));
-        return new SchemaBundle(types, links, rules, metrics.all().stream().map(MetricCatalog.Entry::metric).toList());
+        Map<String, Lifecycle> states = new TreeMap<>();
+        schema.types().stream().filter(t -> t.lifecycle() != null).forEach(t -> states.put(t.name(), t.lifecycle()));
+        return new SchemaBundle(types, links, rules, metrics.all().stream().map(MetricCatalog.Entry::metric).toList(), states);
     }
 
     /**
@@ -126,8 +129,12 @@ public class SchemaBundleService {
         if (!conflicts.isEmpty()) {
             throw new OntologyException(ErrorCode.CONFLICT, "The schema does not fit the existing one", conflicts, null);
         }
+        queryTypes.getAllObjectTypes();   // writes the new types to the database, where the catalog looks for them
         bundle.matchRules().forEach((name, rules) -> {
             if (schema.type(name).matchRules() == null) matchRules.set(id(existing, name), rules);
+        });
+        bundle.lifecycles().forEach((name, lifecycle) -> {
+            if (schema.type(name).lifecycle() == null) lifecycles.set(id(existing, name), lifecycle);
         });
         return new Installation(created);
     }

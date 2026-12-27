@@ -66,7 +66,7 @@ class EntityResolutionEngineTest {
     void candidates_are_ordered_by_confidence_and_limited() {
         OntologyObject fuzzy = object("{\"name\":\"Acme Corp\",\"email\":\"other@x.com\"}");
         OntologyObject exact = object("{\"name\":\"Different\",\"email\":\"info@acme.com\"}");
-        when(schema.type(TYPE)).thenReturn(new TypeDefinition(TYPE, "Company", "Company", null, UnknownProperties.REJECT, 1, List.of(), null));
+        when(schema.type(TYPE)).thenReturn(new TypeDefinition(TYPE, "Company", "Company", null, UnknownProperties.REJECT, 1, List.of(), null, null));
         when(store.candidates(any(), any(), any(), anyInt())).thenReturn(List.of(fuzzy, exact));
         OntologyObject subject = object("{\"name\":\"Acme Corporation\",\"email\":\"info@acme.com\"}");
 

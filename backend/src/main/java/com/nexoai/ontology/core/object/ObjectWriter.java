@@ -1,16 +1,19 @@
 package com.nexoai.ontology.core.object;
 
 import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.audit.AuditEventService;
 import com.nexoai.ontology.core.entityresolution.BlockingKeys;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.jobs.JobQueue;
+import com.nexoai.ontology.core.lineage.LineageService.SourceType;
 import com.nexoai.ontology.core.medical.MedicalData;
 import com.nexoai.ontology.core.ml.EmbeddingService;
 import com.nexoai.ontology.core.object.ChangeRecorder.Change;
 import com.nexoai.ontology.core.object.ChangeRecorder.Operation;
 import com.nexoai.ontology.core.object.Survivorship.Statement;
 import com.nexoai.ontology.core.observation.ObservationStore;
+import com.nexoai.ontology.core.schema.Lifecycle;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
@@ -80,13 +83,14 @@ public class ObjectWriter {
     private final PlanLimits limits;
     private final MedicalData medical;
     private final JobQueue jobs;
+    private final AuditEventService audit;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
     public OntologyObject create(String typeName, JsonNode properties, ChangeSource source) {
         TypeDefinition type = schema.type(typeName);
         if (type.clinical()) medical.check(null);
-        PropertyValidator.Result result = checked(type, null, properties);
+        PropertyValidator.Result result = checked(type, null, begin(type, properties));
         String key = primaryKey(type, result.properties());
         if (key != null && !store.byPrimaryKeys(type.id(), List.of(key)).isEmpty()) throw duplicateKey(type, key);
         limits.checkObjects(1);
@@ -108,6 +112,10 @@ public class ObjectWriter {
         PropertyValidator.Result result = checked(type, (ObjectNode) current.getProperties(), change);
         quarantine(type, id, result.unknown());
         if (result.properties().equals(current.getProperties())) return current;
+        Lifecycle.Transition step = transition(type, current.getProperties(), result.properties(), source);
+        if (step != null) {
+            audit.record("DATA", "STATE_CHANGED", "object", id, Map.of("objectType", type.name(), "from", String.valueOf(step.from()), "to", step.to()));
+        }
         String key = primaryKey(type, result.properties());
         if (key != null) {
             UUID holder = store.byPrimaryKeys(type.id(), List.of(key)).get(key);
@@ -117,6 +125,38 @@ public class ObjectWriter {
         OntologyObject updated = nextVersion(type, current, result.properties(), now);
         persist(type, List.of(new Change(Operation.UPDATE, current, updated)), source, now);
         return updated;
+    }
+
+    /** A new object is in the first state of its lifecycle. */
+    private JsonNode begin(TypeDefinition type, JsonNode properties) {
+        Lifecycle lifecycle = type.lifecycle();
+        if (lifecycle == null || !(properties instanceof ObjectNode given)) return properties;
+        String state = state(given, lifecycle);
+        if (state == null) return given.deepCopy().put(lifecycle.property(), lifecycle.initial());
+        if (!state.equals(lifecycle.initial())) {
+            throw new OntologyException(ErrorCode.INVALID_TRANSITION, "A new " + type.name() + " is " + lifecycle.initial() + ", not " + state,
+                    List.of(new Lifecycle.Transition(null, lifecycle.initial(), null)), null);
+        }
+        return properties;
+    }
+
+    /** The step in the lifecycle that a change makes, or null if it makes none. Fails if there is no such step. */
+    public static Lifecycle.Transition transition(TypeDefinition type, JsonNode before, JsonNode after, ChangeSource source) {
+        Lifecycle lifecycle = type.lifecycle();
+        if (lifecycle == null) return null;
+        String from = state(before, lifecycle), to = state(after, lifecycle);
+        if (Objects.equals(from, to)) return null;
+        List<Lifecycle.Transition> possible = lifecycle.from(from);
+        Lifecycle.Transition way = possible.stream().filter(t -> t.to().equals(to)).findFirst()
+                .orElseThrow(() -> new OntologyException(ErrorCode.INVALID_TRANSITION, "A " + type.name() + " cannot go from " + from + " to " + to, possible, null));
+        if (way.action() != null && !(source.type() == SourceType.ACTION && way.action().equals(source.name()))) {
+            throw new OntologyException(ErrorCode.INVALID_TRANSITION, "Only the action " + way.action() + " takes a " + type.name() + " from " + from + " to " + to, possible, null);
+        }
+        return way;
+    }
+
+    private static String state(JsonNode properties, Lifecycle lifecycle) {
+        return properties.path(lifecycle.property()).asString(null);
     }
 
     /** Marks the object as deleted and removes its links. The data stays until it is erased. */

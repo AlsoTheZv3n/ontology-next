@@ -12,6 +12,7 @@ import com.nexoai.ontology.core.object.ObjectQueryService.Direction;
 import com.nexoai.ontology.core.object.ObjectQueryService.Edge;
 import com.nexoai.ontology.core.object.ObjectQueryService.Group;
 import com.nexoai.ontology.core.object.ObjectStore;
+import com.nexoai.ontology.core.schema.Lifecycle;
 import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.MatchRules;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
@@ -91,6 +92,13 @@ public class OntologyQueryResolver {
     @PreAuthorize("hasAuthority('objects:read')")
     public long totalCount(PageView page) {
         return queries.count(page.query().objectType(), page.query().filters());
+    }
+
+    @SchemaMapping(typeName = "OntologyObject", field = "transitions")
+    @PreAuthorize("hasAuthority('objects:read')")
+    public List<Lifecycle.Transition> transitions(ObjectView source) {
+        Lifecycle lifecycle = schema.type(source.objectType()).lifecycle();
+        return lifecycle == null ? List.of() : lifecycle.from(source.properties().path(lifecycle.property()).asString(null));
     }
 
     @QueryMapping

@@ -7,6 +7,8 @@ public enum ErrorCode {
     FORBIDDEN(403),
     NOT_FOUND(404),
     CONFLICT(409),
+    /** The lifecycle of the object type has no such way; the details name the ones it has. */
+    INVALID_TRANSITION(409),
     VALIDATION_FAILED(422),
     LIMIT_EXCEEDED(402),
     RATE_LIMITED(429),
