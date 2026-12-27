@@ -130,6 +130,15 @@ Events are applied in their order by one instance at a time. What cannot be appl
 (`GET /api/v1/cdc/dlq`) and can be repeated or discarded. Events of an unassigned channel go to the stream
 `ontology:cdc:unrouted`.
 
+## Terms and expected interval
+
+`terms` of a data source holds what has to be shown with its data and how often something new arrives, see
+[terms, attribution and age of data](data-sources.md). If nothing arrives for longer than `expectedIntervalHours`, the people
+who manage connectors are notified once.
+
+`DELETE /api/v1/connectors/{id}/data` removes what a source delivered; it has to be switched off first. Deleting the
+data source itself keeps the objects, and is refused while there are values over time from it.
+
 ## Connected accounts (OAuth 2)
 
 Services such as HubSpot do not give out a fixed token. A person connects their account once, and the data

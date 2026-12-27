@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -64,6 +65,7 @@ public class ObservationService {
     }
 
     private static final int MAX_DIGITS = 100;
+    private static final int MAX_SERIES = 200;
 
     private final ObservationStore store;
     private final MetricCatalog metrics;
@@ -72,6 +74,8 @@ public class ObservationService {
     private final LinkService links;
     private final DataSourceStore sources;
     private final AuditEventService audit;
+    private final Screener screener;
+    private final Clock clock;
 
     /** Stores a portion of values. Those that do not fit are reported, the others are written. */
     @Transactional
@@ -107,6 +111,7 @@ public class ObservationService {
         totals.restated += written.restated();
         totals.unchanged += written.unchanged();
         if (run != null) sources.addValuesToRun(run, items.size(), written, totals.rejected - rejectedBefore);
+        else if (sourceId != null) sources.delivered(sourceId);
         if (source == null && written.created() + written.restated() > 0) {
             audit.record("DATA", "OBSERVATIONS_WRITTEN", "object", values.size() == 1 ? values.getFirst().objectId() : null,
                     Map.of("created", written.created(), "restated", written.restated(), "metrics", items.stream().map(Item::metric).filter(known::containsKey).distinct().sorted().toList()));
@@ -212,16 +217,51 @@ public class ObservationService {
         return result;
     }
 
-    /** What is known about an object: each metric with its last value and the number of values. */
-    public record Overview(Metric metric, long count, Observation latest) {}
+    /**
+     * What is known about an object: each metric with its last value and the number of values.
+     *
+     * @param stale the last value is older than it should be
+     */
+    public record Overview(Metric metric, long count, Observation latest, boolean stale) {}
 
     @Transactional(readOnly = true)
     public List<Overview> overview(UUID objectId) {
         UUID id = objects.get(objectId).getId();
         Map<UUID, Long> counts = store.counts(id);
         List<MetricCatalog.Entry> present = metrics.all().stream().filter(m -> counts.containsKey(m.id())).toList();
-        Map<Series, List<Observation>> latest = store.read(present.stream().map(m -> new Series(id, m.id())).toList(), Range.latest(1, null));
-        return present.stream().map(m -> new Overview(m.metric(), counts.get(m.id()), latest.get(new Series(id, m.id())).getFirst())).toList();
+        List<Series> series = present.stream().map(m -> new Series(id, m.id())).toList();
+        Map<Series, List<Observation>> latest = new HashMap<>(store.readMain(series, Range.latest(1, null)));   // the year rather than its last quarter
+        latest.putAll(store.read(series.stream().filter(s -> latest.get(s).isEmpty()).toList(), Range.latest(1, null)));
+        Instant now = clock.instant();
+        Set<String> overdue = screener.overdueSources(now);
+        return present.stream().map(m -> {
+            Observation last = latest.get(new Series(id, m.id())).getFirst();
+            return new Overview(m.metric(), counts.get(m.id()), last, Freshness.isStale(last, overdue, now));
+        }).toList();
+    }
+
+    /** One line of a comparison. */
+    public record Compared(UUID objectId, String metric, List<Observation> values) {}
+
+    /**
+     * Several metrics of several objects. Without a frequency, metrics that have none of their own are given with their annual values
+     * and those at a moment, so that quarters and years are not mixed.
+     */
+    @Transactional(readOnly = true)
+    public List<Compared> compare(List<UUID> objectIds, List<String> metricNames, Range range) {
+        if (objectIds.isEmpty() || metricNames.isEmpty() || objectIds.size() * metricNames.size() > MAX_SERIES) {
+            throw new OntologyException(ErrorCode.VALIDATION_FAILED, "Name objects and metrics, " + MAX_SERIES + " series at most");
+        }
+        List<UUID> ids = objectIds.stream().map(id -> objects.get(id).getId()).distinct().toList();
+        List<Compared> compared = new ArrayList<>();
+        for (String name : metricNames.stream().distinct().toList()) {
+            MetricCatalog.Entry metric = metrics.get(name);
+            Range chosen = range.withFrequency(range.frequency() == null ? metric.metric().frequency() : range.frequency());
+            List<Series> series = ids.stream().map(id -> new Series(id, metric.id())).toList();
+            Map<Series, List<Observation>> found = chosen.frequency() != null ? store.read(series, chosen) : store.readMain(series, chosen);
+            series.forEach(s -> compared.add(new Compared(s.objectId(), name, found.get(s))));
+        }
+        return compared;
     }
 
     public static OntologyException invalid(IllegalArgumentException e) {

@@ -11,6 +11,7 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ public class AgentStore {
     public record Session(UUID sessionId, Instant createdAt) {}
 
     public record AuditEntry(UUID sessionId, String performedBy, String userMessage, String agentResponse, JsonNode toolCalls,
-                             String model, Integer inputTokens, Integer outputTokens, Instant performedAt) {}
+                             String model, Integer inputTokens, Integer outputTokens, BigDecimal cost, Instant performedAt) {}
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
@@ -60,7 +61,7 @@ public class AgentStore {
     /** Stores a completed turn: its messages, the audit entry and the usage. */
     @Transactional
     void saveTurn(UUID sessionId, List<LlmMessage> messages, String question, String answer, Object toolCalls,
-                  String model, int inputTokens, int outputTokens) {
+                  String model, int inputTokens, int outputTokens, BigDecimal cost) {
         jdbc.batchUpdate("""
                 INSERT INTO agent_messages (session_id, role, content, tool_calls, tool_call_id, tool_name)
                 VALUES (?, ?, ?, ?::jsonb, ?, ?)
@@ -69,9 +70,9 @@ public class AgentStore {
         jdbc.update("UPDATE agent_sessions SET last_active_at = now() WHERE id = ?", sessionId);
         jdbc.update("""
                 INSERT INTO agent_audit_log (session_id, performed_by, user_message, agent_response, tool_calls, model,
-                                             input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+                                             input_tokens, output_tokens, cost) VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)
                 """, sessionId, TenantContext.getCurrentUser(), question, answer, mapper.writeValueAsString(toolCalls),
-                model, inputTokens, outputTokens);
+                model, inputTokens, outputTokens, cost);
         jdbc.update("INSERT INTO usage_events (event_type, resource_id) VALUES ('AGENT_CALL', ?)", sessionId);
     }
 
@@ -79,7 +80,7 @@ public class AgentStore {
         return jdbc.query("SELECT * FROM agent_audit_log ORDER BY performed_at DESC LIMIT ?", (rs, i) -> new AuditEntry(
                 rs.getObject("session_id", UUID.class), rs.getString("performed_by"), rs.getString("user_message"),
                 rs.getString("agent_response"), mapper.readTree(rs.getString("tool_calls")), rs.getString("model"),
-                rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class),
+                rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class), rs.getBigDecimal("cost"),
                 rs.getObject("performed_at", OffsetDateTime.class).toInstant()), limit);
     }
 }

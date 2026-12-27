@@ -12,7 +12,7 @@ import tools.jackson.databind.JsonNode;
 import java.util.List;
 
 /** Translates filters and sort properties into SQL on the alias {@code o}. */
-final class PropertySql {
+public final class PropertySql {
 
     private PropertySql() {}
 
@@ -26,7 +26,7 @@ final class PropertySql {
         return "(o.properties->'" + p.name().replace("'", "''") + "')";
     }
 
-    static String where(TypeDefinition type, List<Filter> filters, List<Object> parameters) {
+    public static String where(TypeDefinition type, List<Filter> filters, List<Object> parameters) {
         StringBuilder sql = new StringBuilder();
         for (Filter filter : filters) {
             sql.append(" AND ").append(condition(type.requireProperty(filter.property()), filter, parameters));

@@ -312,6 +312,12 @@ public class LinkService {
         return !deleteWhere("l.id = ?", source, linkId).isEmpty();
     }
 
+    /** Removes links that a source delivered, at most {@code limit}. Returns how many. */
+    public int deleteFromSource(UUID dataSourceId, int limit, ChangeSource source) {
+        jdbc.update("DELETE FROM pending_links WHERE data_source_id = ? OR other_source_id = ?", dataSourceId, dataSourceId);
+        return deleteWhere("l.id IN (SELECT id FROM object_links WHERE data_source_id = ? LIMIT ?)", source, dataSourceId, limit).size();
+    }
+
     void deleteAllOf(Collection<UUID> objectIds, ChangeSource source) {
         UUID[] ids = objectIds.toArray(UUID[]::new);
         deleteWhere("l.source_id = ANY(?) OR l.target_id = ANY(?)", source, ids, ids);

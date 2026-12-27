@@ -51,6 +51,10 @@ public class ObservationStore {
         public static Range latest(int count, Frequency frequency) {
             return new Range(null, null, count, frequency, null, null, false);
         }
+
+        public Range withFrequency(Frequency f) {
+            return new Range(from, to, latest, f, source, knownAt, history);
+        }
     }
 
     private record Period(UUID objectId, UUID metricId, Instant start, Instant end) {}
@@ -175,12 +179,22 @@ public class ObservationStore {
      */
     @Transactional(readOnly = true)
     public Map<Series, List<Observation>> read(Collection<Series> series, Range range) {
+        return read(series, range, "");
+    }
+
+    /** Only annual values and those at a moment. */
+    @Transactional(readOnly = true)
+    public Map<Series, List<Observation>> readMain(Collection<Series> series, Range range) {
+        return read(series, range, " AND (o.frequency = 'YEARLY' OR o.starts_at IS NULL)");
+    }
+
+    private Map<Series, List<Observation>> read(Collection<Series> series, Range range, String condition) {
         Map<Series, List<Observation>> found = new LinkedHashMap<>();
         if (series.isEmpty()) return found;
         List<Series> wanted = series.stream().distinct().toList();
         wanted.forEach(s -> found.put(s, new ArrayList<>()));
         List<Object> parameters = new ArrayList<>(List.of(array(wanted, Series::objectId), array(wanted, Series::metricId)));
-        StringBuilder where = new StringBuilder();
+        StringBuilder where = new StringBuilder(condition);
         if (range.knownAt() != null) {
             where.append(" AND o.known_from <= ? AND (o.superseded_at IS NULL OR o.superseded_at > ?)");
             parameters.addAll(List.of(time(range.knownAt()), time(range.knownAt())));
@@ -233,6 +247,12 @@ public class ObservationStore {
             counts.put(rs.getObject(1, UUID.class), rs.getLong(2));
         }, objectId);
         return counts;
+    }
+
+    /** Removes values that a source delivered, at most {@code limit}. Returns how many. */
+    public int deleteFromSource(UUID dataSourceId, int limit) {
+        return jdbc.update("DELETE FROM observations WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM observations WHERE data_source_id = ? LIMIT ?)",
+                dataSourceId, limit);
     }
 
     /** The values of an object that is merged into another one belong to that one from now on. */

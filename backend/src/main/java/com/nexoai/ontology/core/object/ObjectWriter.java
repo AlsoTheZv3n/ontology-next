@@ -25,6 +25,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -134,28 +135,62 @@ public class ObjectWriter {
      * @param startedAt of the load; records that arrived since then in another way are kept
      */
     public int deleteMissing(UUID dataSourceId, UUID typeId, UUID run, Instant startedAt, int limit, ChangeSource source) {
-        return withdraw(jdbc.queryForList("""
+        return withdraw(jdbc.query("""
                 DELETE FROM object_sources WHERE id IN (
                     SELECT id FROM object_sources WHERE data_source_id = ? AND object_type_id = ?
                        AND last_seen_run IS DISTINCT FROM ? AND last_seen_at < ? LIMIT ?)
-                RETURNING object_id
-                """, UUID.class, dataSourceId, typeId, run, startedAt.atOffset(ZoneOffset.UTC), limit), source);
+                RETURNING object_id, properties
+                """, this::gone, dataSourceId, typeId, run, startedAt.atOffset(ZoneOffset.UTC), limit), dataSourceId, typeId, source);
     }
 
     /** Deletes an object because its source did. */
     public boolean deleteFromSource(UUID dataSourceId, UUID typeId, String externalId, ChangeSource source) {
-        return withdraw(jdbc.queryForList("""
-                DELETE FROM object_sources WHERE data_source_id = ? AND object_type_id = ? AND external_id = ? RETURNING object_id
-                """, UUID.class, dataSourceId, typeId, externalId), source) > 0;
+        return withdraw(jdbc.query("""
+                DELETE FROM object_sources WHERE data_source_id = ? AND object_type_id = ? AND external_id = ? RETURNING object_id, properties
+                """, this::gone, dataSourceId, typeId, externalId), dataSourceId, typeId, source) > 0;
     }
 
-    /** An object with another source stays; only the record of this source goes. */
-    private int withdraw(List<UUID> objects, ChangeSource source) {
-        if (objects.isEmpty()) return 0;
+    /** Deletes what a source delivered of a type, at most {@code limit} records. Returns how many. */
+    public int deleteFromSource(UUID dataSourceId, UUID typeId, int limit, ChangeSource source) {
+        return withdraw(jdbc.query("""
+                DELETE FROM object_sources WHERE id IN (SELECT id FROM object_sources WHERE data_source_id = ? AND object_type_id = ? LIMIT ?)
+                RETURNING object_id, properties
+                """, this::gone, dataSourceId, typeId, limit), dataSourceId, typeId, source);
+    }
+
+    /** A record that a source had. */
+    private record Gone(UUID objectId, JsonNode properties) {}
+
+    private Gone gone(ResultSet rs, int row) throws SQLException {
+        return new Gone(rs.getObject(1, UUID.class), mapper.readTree(rs.getString(2)));
+    }
+
+    /** An object with another source stays, without the values that only this source had. */
+    private int withdraw(List<Gone> gone, UUID dataSourceId, UUID typeId, ChangeSource source) {
+        if (gone.isEmpty()) return 0;
+        Map<UUID, OntologyObject> objects = store.byIdsForUpdate(gone.stream().map(Gone::objectId).distinct().toList());
         Set<UUID> kept = new HashSet<>(jdbc.queryForList("SELECT DISTINCT object_id FROM object_sources WHERE object_id = ANY(?)",
-                UUID.class, (Object) objects.toArray(UUID[]::new)));
-        delete(store.byIdsForUpdate(objects.stream().filter(id -> !kept.contains(id)).toList()).values(), source);
-        return objects.size();
+                UUID.class, (Object) objects.keySet().toArray(UUID[]::new)));
+        delete(objects.values().stream().filter(o -> !kept.contains(o.getId())).toList(), source);
+        if (kept.isEmpty()) return gone.size();
+
+        TypeDefinition type = schema.type(typeId);
+        Map<UUID, List<Statement>> others = survivorship.statements(kept);
+        Statement own = survivorship.own(dataSourceId);
+        Instant now = now();
+        Map<UUID, Change> changes = new LinkedHashMap<>();
+        for (Gone record : gone) {
+            OntologyObject current = objects.get(record.objectId());
+            if (current == null || !kept.contains(record.objectId())) continue;
+            Change earlier = changes.get(current.getId());
+            ObjectNode properties = (ObjectNode) (earlier == null ? current : earlier.after()).getProperties();
+            JsonNode change = survivorship.withdraw(type, properties, record.properties(), own, others.getOrDefault(current.getId(), List.of()));
+            PropertyValidator.Result result = apply(type, properties, change, true);
+            if (!result.valid() || result.properties().equals(properties)) continue;   // a required value that nobody else has stays
+            changes.put(current.getId(), new Change(Operation.UPDATE, current, nextVersion(type, current, result.properties(), now)));
+        }
+        persist(type, List.copyOf(changes.values()), source, now);
+        return gone.size();
     }
 
     private void delete(Collection<OntologyObject> objects, ChangeSource source) {

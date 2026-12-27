@@ -33,7 +33,7 @@ class SyncScheduleTest {
 
     private static DataSource source(String cron, int failures) {
         return new DataSource(UUID.randomUUID(), "s", "s", ConnectorType.CSV, JsonNodeFactory.instance.objectNode(), UUID.randomUUID(), Map.of(),
-                List.of(), cron, null, true, 100, true, null, null, null, failures, null, null);
+                List.of(), cron, null, true, 100, true, null, null, null, failures, null, null, DataSource.Terms.NONE, null);
     }
 
     @Test
@@ -70,7 +70,7 @@ class SyncScheduleTest {
             return null;
         }).when(runner).run(item.id());
 
-        SyncScheduler scheduler = new SyncScheduler(work, runner, clock, 1);
+        SyncScheduler scheduler = new SyncScheduler(work, runner, mock(DataSourceStore.class), mock(com.nexoai.ontology.core.notification.NotificationService.class), clock, 1);
         scheduler.startDueSyncs();
         verify(work, never()).claimSyncs(any(), anyInt(), any());   // the application is not ready
         scheduler.start();

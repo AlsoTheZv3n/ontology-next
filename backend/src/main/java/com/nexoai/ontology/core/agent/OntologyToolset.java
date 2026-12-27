@@ -12,6 +12,7 @@ import com.nexoai.ontology.core.object.ObjectQueryService;
 import com.nexoai.ontology.core.object.ObjectQueryService.Aggregation;
 import com.nexoai.ontology.core.object.ObjectQueryService.Direction;
 import com.nexoai.ontology.core.object.ObjectStore;
+import com.nexoai.ontology.core.observation.MetricCatalog;
 import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.security.Permission;
@@ -39,6 +40,7 @@ class OntologyToolset implements AgentToolset {
     private static final int MAX_OBJECTS = 50;
 
     private final SchemaCatalog schema;
+    private final MetricCatalog metrics;
     private final ObjectStore objects;
     private final ObjectQueryService queries;
     private final SemanticSearchService semanticSearch;
@@ -48,7 +50,7 @@ class OntologyToolset implements AgentToolset {
     @Override
     public List<AgentTool> tools() {
         return List.of(
-                AgentTool.of("getSchema", "Lists all object types with their properties and link types. Call it first.",
+                AgentTool.of("getSchema", "Lists all object types with their properties, link types and metrics. Metrics are values over time. Call it first.",
                         Permission.SCHEMA_READ, ToolSchema.object(), (a, s) -> describeSchema()),
                 AgentTool.of("filterObjects", "Finds objects by property values. Use it for exact criteria.",
                         Permission.OBJECTS_READ, ToolSchema.object()
@@ -96,6 +98,7 @@ class OntologyToolset implements AgentToolset {
 
     private Object describeSchema() {
         List<LinkDefinition> links = schema.links();
+        List<MetricCatalog.Entry> known = metrics.all();
         return schema.types().stream().map(type -> {
             Map<String, Object> view = new LinkedHashMap<>();
             view.put("objectType", type.name());
@@ -105,11 +108,20 @@ class OntologyToolset implements AgentToolset {
                 property.put("name", p.name());
                 property.put("type", p.dataType());
                 if (!p.enumValues().isEmpty()) property.put("values", p.enumValues());
+                if (p.unit() != null) property.put("unit", p.unit());
                 if (p.description() != null) property.put("description", p.description());
                 return property;
             }).toList());
             view.put("links", links.stream().filter(l -> l.sourceTypeId().equals(type.id()))
                     .map(l -> l.name() + " -> " + l.targetType()).toList());
+            List<Map<String, Object>> measured = known.stream().filter(m -> m.objectTypeId() == null || m.objectTypeId().equals(type.id())).map(m -> {
+                Map<String, Object> metric = new LinkedHashMap<>();
+                metric.put("name", m.name());
+                if (m.metric().unit() != null) metric.put("unit", m.metric().unit());
+                if (m.metric().description() != null) metric.put("description", m.metric().description());
+                return metric;
+            }).toList();
+            if (!measured.isEmpty()) view.put("metrics", measured);
             return view;
         }).toList();
     }

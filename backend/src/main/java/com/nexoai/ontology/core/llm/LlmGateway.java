@@ -7,6 +7,8 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.http.HttpClient;
 import java.util.List;
 import java.util.Optional;
@@ -19,8 +21,10 @@ public class LlmGateway {
 
     private final List<LlmProvider> configured;
     private final String selected;
+    private final LlmProperties properties;
 
     public LlmGateway(LlmProperties properties, HttpClient client, ObjectMapper mapper) {
+        this.properties = properties;
         this.selected = properties.provider();
         List<LlmProvider> all = List.of(new AnthropicProvider(properties, client, mapper),
                 new OpenAiProvider(properties, client, mapper), new OllamaProvider(properties, client, mapper));
@@ -44,6 +48,13 @@ public class LlmGateway {
     public LlmProvider current() {
         return find(selected).orElseThrow(() -> new LlmException(LlmException.Kind.CONFIGURATION,
                 "No language model is configured. The operator sets one with NEXO_LLM_PROVIDER."));
+    }
+
+    /** What the tokens cost, or null if the operator has entered no prices. */
+    public BigDecimal cost(int inputTokens, int outputTokens) {
+        if (properties.inputPrice() == null || properties.outputPrice() == null) return null;
+        return properties.inputPrice().multiply(BigDecimal.valueOf(inputTokens)).add(properties.outputPrice().multiply(BigDecimal.valueOf(outputTokens)))
+                .movePointLeft(6).setScale(6, RoundingMode.HALF_UP);
     }
 
     public final boolean available() {

@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.llm;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 
 /**
@@ -15,6 +16,9 @@ public record LlmProperties(
         @DefaultValue("none") String provider,
         @DefaultValue("4096") int maxTokens,
         @DefaultValue("120s") Duration timeout,
+        /** Price of a million tokens that the model reads, in the currency the operator counts in; null if unknown. */
+        BigDecimal inputPrice,
+        BigDecimal outputPrice,
         @DefaultValue Endpoint anthropic,
         /** Also for servers that offer the same API, such as vLLM. */
         @DefaultValue Endpoint openai,

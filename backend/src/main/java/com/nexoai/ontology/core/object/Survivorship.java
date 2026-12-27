@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -83,6 +84,17 @@ class Survivorship {
             else change.set(name, best.map(s -> stored(type, name, s.properties().get(name))).orElse(JsonNodeFactory.instance.nullNode()));
         }
         return change;
+    }
+
+    /**
+     * What an object loses when a source no longer has it: the values that only this source delivered. Values that a person
+     * changed since stay, and where another source has a value, that one takes its place.
+     */
+    JsonNode withdraw(TypeDefinition type, ObjectNode current, JsonNode gone, Statement own, List<Statement> others) {
+        ObjectNode before = JsonNodeFactory.instance.objectNode();
+        gone.properties().stream().filter(p -> has(gone, p.getKey()) && Objects.equals(current.get(p.getKey()), stored(type, p.getKey(), p.getValue())))
+                .forEach(p -> before.set(p.getKey(), p.getValue()));
+        return change(type, before, JsonNodeFactory.instance.objectNode(), own, others);
     }
 
     /** The properties of an object that takes over another one. */

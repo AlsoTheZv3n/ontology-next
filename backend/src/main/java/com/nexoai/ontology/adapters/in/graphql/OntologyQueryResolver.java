@@ -4,6 +4,7 @@ import com.nexoai.ontology.core.action.ActionEngine;
 import com.nexoai.ontology.core.action.ActionRecord;
 import com.nexoai.ontology.core.action.ActionType;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.object.ObjectLabel;
 import com.nexoai.ontology.core.object.ObjectQuery;
 import com.nexoai.ontology.core.object.ObjectQueryService;
 import com.nexoai.ontology.core.object.ObjectQueryService.Aggregation;
@@ -160,10 +161,7 @@ public class OntologyQueryResolver {
     }
 
     private static Node node(OntologyObject object, int depth) {
-        String label = List.of("name", "displayName", "title", "label").stream().map(object.getProperties()::path)
-                .filter(v -> v.isString() && !v.stringValue().isBlank()).map(v -> v.stringValue()).findFirst()
-                .orElse(object.getObjectTypeName());
-        return new Node(object.getId(), object.getObjectTypeName(), label, object.getProperties(), depth);
+        return new Node(object.getId(), object.getObjectTypeName(), ObjectLabel.of(object), object.getProperties(), depth);
     }
 
     private static EdgeView edge(Edge edge) {

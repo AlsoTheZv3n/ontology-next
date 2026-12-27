@@ -36,4 +36,5 @@ nexo:
     poll-interval: 200ms
   sync:
     poll-interval: 100ms
+    overdue-check-interval: 300ms
     batch-size: 50

@@ -58,7 +58,19 @@ public class ConnectorController {
             @Size(max = 100) String syncIntervalCron,
             @Size(max = 255) String sourceTable,
             Boolean deleteMissing,
-            @Min(0) @Max(10_000) Integer priority) {}
+            @Min(0) @Max(10_000) Integer priority,
+            @Valid Terms terms) {}
+
+    /**
+     * @param attribution           text that has to appear next to the data; empty removes it
+     * @param expectedIntervalHours after which time without a delivery people are told
+     */
+    public record Terms(@Size(max = 500) String attribution, @Size(max = 1000) @Pattern(regexp = "|https?://.+") String url,
+                        @Min(1) @Max(100_000) Integer expectedIntervalHours) {
+        DataSource.Terms value() {
+            return new DataSource.Terms(attribution, url, expectedIntervalHours);
+        }
+    }
 
     public record UpdateRequest(
             @Size(min = 1, max = 255) String displayName,
@@ -69,7 +81,8 @@ public class ConnectorController {
             @Size(max = 255) String sourceTable,
             Boolean deleteMissing,
             @Min(0) @Max(10_000) Integer priority,
-            Boolean isActive) {}
+            Boolean isActive,
+            @Valid Terms terms) {}
 
     public record InspectRequest(@NotNull ConnectorType connectorType, @NotNull ObjectNode config) {}
 
@@ -81,7 +94,8 @@ public class ConnectorController {
     public record Response(UUID id, String apiName, String displayName, ConnectorType connectorType, String targetObjectType,
                            ObjectNode config, Map<String, ColumnMapping> columnMapping, List<LinkMapping> linkMappings,
                            String syncIntervalCron, String sourceTable, boolean deleteMissing, int priority, boolean isActive,
-                           boolean running, int consecutiveFailures, Instant nextRunAt, Instant lastSyncedAt, Instant createdAt) {}
+                           boolean running, int consecutiveFailures, Instant nextRunAt, Instant lastSyncedAt, Instant createdAt,
+                           DataSource.Terms terms, Instant overdueSince) {}
 
     private final ConnectorService service;
     private final DataSourceStore store;
@@ -93,7 +107,7 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:manage')")
     public Response create(@Valid @RequestBody CreateRequest r) {
         return response(service.create(r.apiName(), r.connectorType(), r.targetObjectType(), new Settings(r.displayName(), r.config(),
-                r.columnMapping(), r.linkMappings(), r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), null)));
+                r.columnMapping(), r.linkMappings(), r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), null, r.terms() == null ? null : r.terms().value())));
     }
 
     @GetMapping
@@ -112,7 +126,7 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:manage')")
     public Response update(@PathVariable UUID id, @Valid @RequestBody UpdateRequest r) {
         return response(service.update(id, new Settings(r.displayName(), r.config(), r.columnMapping(), r.linkMappings(),
-                r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), r.isActive())));
+                r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), r.isActive(), r.terms() == null ? null : r.terms().value())));
     }
 
     @DeleteMapping("/{id}")
@@ -120,6 +134,14 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:manage')")
     public void delete(@PathVariable UUID id) {
         service.delete(id);
+    }
+
+    /** Removes in the background what the source delivered. It has to be switched off. */
+    @DeleteMapping("/{id}/data")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize("hasAuthority('connectors:manage')")
+    public void removeData(@PathVariable UUID id) {
+        service.removeData(id);
     }
 
     @PostMapping("/{id}/test")
@@ -195,6 +217,6 @@ public class ConnectorController {
         String type = s.objectTypeId() == null ? null : schema.type(s.objectTypeId()).name();
         return new Response(s.id(), s.apiName(), s.displayName(), s.type(), type, s.config(), s.columnMapping(), s.linkMappings(), s.cron(),
                 s.sourceTable(), s.deleteMissing(), s.priority(), s.active(), s.runningUntil() != null && s.runningUntil().isAfter(Instant.now()),
-                s.consecutiveFailures(), s.nextRunAt(), s.lastSyncedAt(), s.createdAt());
+                s.consecutiveFailures(), s.nextRunAt(), s.lastSyncedAt(), s.createdAt(), s.terms(), s.overdueSince());
     }
 }

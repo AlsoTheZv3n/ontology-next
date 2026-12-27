@@ -41,7 +41,7 @@ class LlmProviderTest {
     private LlmGateway gateway(String provider, String model) {
         Endpoint none = new Endpoint("", "", "", false);
         Endpoint endpoint = new Endpoint(server.url(""), "key", model, false);
-        return new LlmGateway(new LlmProperties(provider, 1000, Duration.ofSeconds(2), provider.equals("anthropic") ? endpoint : none,
+        return new LlmGateway(new LlmProperties(provider, 1000, Duration.ofSeconds(2), null, null, provider.equals("anthropic") ? endpoint : none,
                 provider.equals("openai") ? endpoint : none, provider.equals("ollama") ? endpoint : none), HttpClient.newHttpClient(), JSON);
     }
 

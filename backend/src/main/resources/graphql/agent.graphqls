@@ -9,6 +9,10 @@ type AgentResponse {
     toolCalls: [ToolCallSummary!]!
     "Actions the agent proposed in this session that still need a decision."
     pendingApprovals: [ActionLogEntry!]!
+    inputTokens: Int!
+    outputTokens: Int!
+    "Null if the operator has entered no prices."
+    cost: Float
 }
 
 type ToolCallSummary {
@@ -28,5 +32,6 @@ type AgentAuditEntry {
     model: String
     inputTokens: Int
     outputTokens: Int
+    cost: Float
     performedAt: DateTime!
 }

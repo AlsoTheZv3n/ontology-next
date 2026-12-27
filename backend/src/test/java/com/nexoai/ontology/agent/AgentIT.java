@@ -33,6 +33,8 @@ class AgentIT extends IntegrationTest {
         registry.add("nexo.llm.anthropic.base-url", () -> MODEL.url(""));
         registry.add("nexo.llm.anthropic.model", () -> "scripted");
         registry.add("nexo.llm.anthropic.api-key", () -> "k");
+        registry.add("nexo.llm.input-price", () -> "3");
+        registry.add("nexo.llm.output-price", () -> "15");
     }
 
     @AfterAll
@@ -122,6 +124,55 @@ class AgentIT extends IntegrationTest {
         assertThat(results.get(4)).contains("\"group\":\"open\"");
         assertThat(results.get(5)).contains("\"sku\":\"X\"");
         assertThat(results.get(6)).contains("close");
+    }
+
+    /** The results of all tools that were called, in their order. */
+    private List<JsonNode> results(int request) {
+        List<JsonNode> results = new ArrayList<>();
+        sent(request).path("messages").forEach(m -> m.path("content").forEach(b -> {
+            if (b.path("type").asString("").equals("tool_result")) results.add(mapper.readTree(b.path("content").asString()));
+        }));
+        return results;
+    }
+
+    @Test
+    void figures_come_with_their_sources() {
+        w.type("Company", "name:STRING*", "sector:STRING");
+        w.api().post("/api/v1/metrics", Map.of("apiName", "revenue", "displayName", "Revenue", "monetary", true)).expect(201);
+        w.api().post("/api/v1/connectors", Map.of("apiName", "edgar", "displayName", "SEC EDGAR", "connectorType", "PUSH", "terms", Map.of("attribution", "Source: SEC"))).expect(201);
+        List<Map<String, Object>> values = new ArrayList<>();
+        for (String name : List.of("Alpha", "Beta")) {
+            w.api().post("/api/v1/objects/batch", Map.of("source", "edgar", "items", List.of(Map.of("objectType", "Company", "externalId", name, "properties", Map.of("name", name, "sector", "Energy"))))).expect(200);
+            for (int year = 2023; year <= 2024; year++) {
+                values.add(Map.of("objectType", "Company", "externalId", name, "metric", "revenue", "start", year + "-01-01", "end", year + "-12-31",
+                        "value", name.equals("Alpha") ? year == 2023 ? 100 : 130 : 50, "currency", "USD", "reference", "10-K " + year, "publishedAt", year + 1 + "-02-01"));
+            }
+        }
+        values.add(Map.of("objectType", "Company", "externalId", "Alpha", "metric", "revenue", "start", "2023-01-01", "end", "2023-12-31", "value", 101, "currency", "USD", "publishedAt", "2025-02-01"));
+        w.api().post("/api/v1/observations/batch", Map.of("source", "edgar", "items", values)).expect(200);
+        JsonNode page = w.search("Company", "sort: {property: \"name\"}");
+        String alpha = page.at("/items/0/id").asString(), beta = page.at("/items/1/id").asString();
+
+        call("queryObservations", Map.of("objectId", alpha, "metric", "revenue", "latest", 2));
+        call("screen", Map.of("objectType", "Company", "conditions", List.of(Map.of("metric", "revenue", "measure", "CHANGE", "operator", "GREATER_THAN", "value", 10)), "show", List.of("revenue")));
+        call("compare", Map.of("objectIds", List.of(alpha, beta), "metrics", List.of("revenue")));
+        call("getSources", Map.of("objectId", alpha, "metric", "revenue", "end", "2023-12-31"));
+        call("getSources", Map.of("objectId", alpha, "property", "sector"));
+        say("Alpha grew by 28.71 % [edgar, 2024-12-31].");
+        JsonNode answer = w.api().graphql("mutation { agentChat(message: \"Who grew?\") { message inputTokens outputTokens cost toolCalls { error } } }", Map.of()).data("agentChat");
+        assertThat(answer.path("toolCalls").valueStream().filter(c -> !c.path("error").isNull()).toList()).isEmpty();
+        assertThat(answer.path("cost").asDouble()).isEqualTo((10 * 3 + 3 * 15) / 1e6);
+
+        List<JsonNode> results = results(5);
+        assertThat(results.get(0).at("/data/values").valueStream().map(v -> v.path("value").asInt() + " " + v.path("end").asString() + " " + v.path("source").asString()).toList())
+                .containsExactly("101 2023-12-31 edgar", "130 2024-12-31 edgar");
+        assertThat(results.get(0).at("/data/sources/0/attribution").asString()).isEqualTo("Source: SEC");
+        assertThat(results.get(1).at("/data/objects").toString()).contains("\"name\":\"Alpha\"", "28.71", "\"previous\":\"101 at 2023-12-31\"").doesNotContain("Beta");
+        assertThat(results.get(2).at("/data/series").valueStream().map(x -> x.path("object").asString() + x.at("/values/0/value").asInt()).toList()).containsExactly("Alpha130", "Beta50");
+        assertThat(results.get(3).at("/data/published").valueStream().map(v -> v.path("value").asInt() + " " + v.path("publishedAt").asString() + " " + v.path("replacedAt").asString("")).toList())
+                .containsExactly("100 2024-02-01 2025-02-01", "101 2025-02-01 ");
+        assertThat(results.get(4).at("/data/changes/0/by").asString()).isEqualTo("edgar");
+        assertThat(sent(0).path("system").toString()).contains("Do not recommend to buy, sell or hold");
     }
 
     @Test

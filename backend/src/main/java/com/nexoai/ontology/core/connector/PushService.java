@@ -216,6 +216,7 @@ public class PushService {
             totals.waitingLinks += linked.waiting();
         });
         if (options.run() != null) sources.addToRun(options.run(), entries.size(), totals);
+        else if (sourceId != null) sources.delivered(sourceId);
         return totals;
     }
 

@@ -12,6 +12,8 @@ public enum EventType {
     REVIEW_QUEUE,
     /** A data source could not be loaded. */
     SYNC_FAILED,
+    /** A data source delivered nothing for longer than expected. */
+    SOURCE_OVERDUE,
     /** A run of a workflow failed. */
     WORKFLOW_FAILED,
     /** A message that a workflow sends. */

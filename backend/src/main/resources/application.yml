@@ -122,6 +122,8 @@ nexo:
     # Data sources that one instance loads at the same time
     concurrency: ${SYNC_CONCURRENCY:4}
     poll-interval: 5s
+    # How often sources are checked that delivered nothing for longer than expected
+    overdue-check-interval: 15m
     batch-size: ${SYNC_BATCH_SIZE:500}
     max-records: ${SYNC_MAX_RECORDS:1000000}
   files:
@@ -159,6 +161,9 @@ nexo:
     provider: ${NEXO_LLM_PROVIDER:none}
     max-tokens: ${NEXO_LLM_MAX_TOKENS:4096}
     timeout: ${NEXO_LLM_TIMEOUT:120s}
+    # Price of a million tokens; with both, the log of the agent shows what a question cost
+    input-price: ${NEXO_LLM_INPUT_PRICE:}
+    output-price: ${NEXO_LLM_OUTPUT_PRICE:}
     # The model has to be set for the chosen provider; it is checked at startup
     anthropic:
       base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}

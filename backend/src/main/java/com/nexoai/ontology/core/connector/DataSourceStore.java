@@ -65,21 +65,24 @@ public class DataSourceStore implements SecretHolder {
     void insert(DataSource s) {
         jdbc.update("""
                 INSERT INTO data_source_definitions (id, api_name, display_name, connector_type, config, object_type_id,
-                       column_mapping, link_mappings, sync_interval_cron, source_table, delete_missing, priority, is_active, next_run_at)
-                VALUES (?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?)
+                       column_mapping, link_mappings, sync_interval_cron, source_table, delete_missing, priority, is_active, next_run_at,
+                       attribution, terms_url, expected_interval_hours)
+                VALUES (?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, s.id(), s.apiName(), s.displayName(), s.type().name(), s.config().toString(), s.objectTypeId(),
                 mapper.writeValueAsString(s.columnMapping()), mapper.writeValueAsString(s.linkMappings()), s.cron(),
-                s.sourceTable(), s.deleteMissing(), s.priority(), s.active(), time(s.nextRunAt()));
+                s.sourceTable(), s.deleteMissing(), s.priority(), s.active(), time(s.nextRunAt()), s.terms().attribution(), s.terms().url(),
+                s.terms().expectedIntervalHours());
     }
 
     void update(DataSource s) {
         jdbc.update("""
                 UPDATE data_source_definitions SET display_name = ?, config = ?::jsonb, column_mapping = ?::jsonb,
                        link_mappings = ?::jsonb, sync_interval_cron = ?, source_table = ?, delete_missing = ?, priority = ?,
-                       is_active = ?, next_run_at = ?, sync_cursor = ? WHERE id = ?
+                       is_active = ?, next_run_at = ?, sync_cursor = ?, attribution = ?, terms_url = ?, expected_interval_hours = ?,
+                       overdue_since = NULL WHERE id = ?
                 """, s.displayName(), s.config().toString(), mapper.writeValueAsString(s.columnMapping()),
                 mapper.writeValueAsString(s.linkMappings()), s.cron(), s.sourceTable(), s.deleteMissing(), s.priority(),
-                s.active(), time(s.nextRunAt()), s.cursor(), s.id());
+                s.active(), time(s.nextRunAt()), s.cursor(), s.terms().attribution(), s.terms().url(), s.terms().expectedIntervalHours(), s.id());
     }
 
     boolean hasValues(UUID id) {
@@ -152,6 +155,14 @@ public class DataSourceStore implements SecretHolder {
                 """, read, written.created(), written.restated(), written.unchanged(), rejected, run);
     }
 
+    /** A delivery without a run. Written at most once a minute, so that many small requests do not queue up. */
+    public void delivered(UUID id) {
+        jdbc.update("""
+                UPDATE data_source_definitions SET last_synced_at = now(), overdue_since = NULL
+                 WHERE id = ? AND (last_synced_at IS NULL OR last_synced_at < now() - interval '1 minute' OR overdue_since IS NOT NULL)
+                """, id);
+    }
+
     void addDeleted(UUID run, int count) {
         jdbc.update("UPDATE sync_runs SET deleted = deleted + ? WHERE id = ?", count, run);
     }
@@ -177,10 +188,11 @@ public class DataSourceStore implements SecretHolder {
                 UPDATE data_source_definitions SET running_until = NULL, sync_cursor = ?,
                        consecutive_failures = CASE WHEN ? THEN consecutive_failures + 1 ELSE 0 END,
                        last_synced_at = CASE WHEN ? THEN last_synced_at ELSE ? END,
+                       overdue_since = CASE WHEN ? THEN overdue_since END,
                        next_run_at = CASE WHEN EXISTS (SELECT 1 FROM sync_runs WHERE data_source_id = ? AND status = 'QUEUED')
                                           THEN ? ELSE ? END
                  WHERE id = ?
-                """, cursor, failed, failed, time(now), id, time(now), time(nextRunAt), id);
+                """, cursor, failed, failed, time(now), failed, id, time(now), time(nextRunAt), id);
     }
 
     public List<SyncRun> runs(UUID sourceId, int limit) {
@@ -238,7 +250,9 @@ public class DataSourceStore implements SecretHolder {
                 mapper.readValue(rs.getString("link_mappings"), new TypeReference<>() {}),
                 rs.getString("sync_interval_cron"), rs.getString("source_table"), rs.getBoolean("delete_missing"), rs.getInt("priority"),
                 rs.getBoolean("is_active"), rs.getString("sync_cursor"), instant(rs, "next_run_at"), instant(rs, "running_until"),
-                rs.getInt("consecutive_failures"), instant(rs, "last_synced_at"), instant(rs, "created_at"));
+                rs.getInt("consecutive_failures"), instant(rs, "last_synced_at"), instant(rs, "created_at"),
+                new DataSource.Terms(rs.getString("attribution"), rs.getString("terms_url"), rs.getObject("expected_interval_hours", Integer.class)),
+                instant(rs, "overdue_since"));
     }
 
     private SyncRun run(ResultSet rs, int row) throws SQLException {

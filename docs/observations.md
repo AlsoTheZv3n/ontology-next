@@ -59,4 +59,24 @@ with the lowest `priority`. At most the last 10 000 values are returned.
 In GraphQL, objects have the field `observations(metric:, range:)`, and `getMetrics` lists the metrics. Lists of objects load
 their values with one query per metric.
 
+## Searching and comparing
+
+```
+POST /api/v1/screen
+{"objectType": "Company",
+ "filters": [{"property": "country", "operator": "EQUALS", "value": "US"}],
+ "conditions": [{"column": {"metric": "revenue", "measure": "CHANGE"}, "operator": "GREATER_THAN", "value": 10}],
+ "columns": [{"metric": "revenue"}, {"metric": "net_income"}],
+ "sortBy": {"metric": "revenue"}, "descending": true, "limit": 50, "offset": 0}
+```
+
+`VALUE` is the last value of a metric, `CHANGE` its change against the one a year earlier in percent. Every cell has its
+source, period and reference, and `stale` if it is older than it should be ([terms and age of data](data-sources.md)). At
+most 200 rows are returned at once. Amounts are compared as numbers and not converted; `currencies` lists the ones that occur.
+
+`GET /api/v1/observations?objectId=…&objectId=…&metric=revenue&metric=net_income&latest=5` returns several series at once.
+
+Here, and wherever a metric is used without a `frequency` and has none of its own, annual values and those at a moment
+count, so that quarters and years are not mixed.
+
 The design is explained in [ADR 0004](adr/0004-observations.md).

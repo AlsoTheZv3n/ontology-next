@@ -8,6 +8,7 @@ import com.nexoai.ontology.core.crypto.SecretFields;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.files.FileStorage;
+import com.nexoai.ontology.core.jobs.JobQueue;
 import com.nexoai.ontology.core.object.PlanLimits;
 import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
@@ -40,7 +41,7 @@ public class ConnectorService {
     /** Settings of a data source; in an update, null leaves a setting as it is. */
     public record Settings(String displayName, ObjectNode config, Map<String, ColumnMapping> columnMapping,
                            List<LinkMapping> linkMappings, String syncIntervalCron, String sourceTable, Boolean deleteMissing,
-                           Integer priority, Boolean active) {}
+                           Integer priority, Boolean active, DataSource.Terms terms) {}
 
     /** What a source contains, and links that its foreign keys suggest. */
     public record Inspection(List<Column> columns, List<Reference> references, List<LinkMapping> proposedLinks) {}
@@ -54,6 +55,7 @@ public class ConnectorService {
     private final PlanLimits limits;
     private final SecretFields secretFields;
     private final FileStorage files;
+    private final JobQueue jobs;
     private final AuditEventService audit;
     private final Clock clock;
 
@@ -79,7 +81,7 @@ public class ConnectorService {
                 secretFields.seal(config, secrets(type)), target == null ? null : target.id(), s.columnMapping() == null ? Map.of() : s.columnMapping(),
                 s.linkMappings() == null ? List.of() : s.linkMappings(), blankToNull(s.syncIntervalCron()), blankToNull(s.sourceTable()),
                 s.deleteMissing() == null || s.deleteMissing(), s.priority() == null ? 100 : s.priority(), s.active() == null || s.active(),
-                null, null, null, 0, null, null);
+                null, null, null, 0, null, null, s.terms() == null ? DataSource.Terms.NONE : s.terms(), null);
         source = scheduled(source);
         checkMappings(source, target);
         try {
@@ -115,6 +117,7 @@ public class ConnectorService {
         if (s.deleteMissing() != null) changed = changed.withDeleteMissing(s.deleteMissing());
         if (s.priority() != null) changed = changed.withPriority(s.priority());
         if (s.active() != null) changed = changed.withActive(s.active());
+        if (s.terms() != null) changed = changed.withTerms(merged(old.terms(), s.terms()));
         changed = scheduled(changed);
         checkMappings(changed, old.objectTypeId() == null ? null : schema.type(old.objectTypeId()));
         try {
@@ -125,6 +128,25 @@ public class ConnectorService {
         moveFile(old, changed);
         audit.record("CONFIG", "DATA_SOURCE_CHANGED", "data_source", id, Map.of("name", old.apiName()));
         return get(id);
+    }
+
+    private static DataSource.Terms merged(DataSource.Terms old, DataSource.Terms change) {
+        return new DataSource.Terms(change.attribution() == null ? old.attribution() : blankToNull(change.attribution()),
+                change.url() == null ? old.url() : blankToNull(change.url()),
+                change.expectedIntervalHours() == null ? old.expectedIntervalHours() : change.expectedIntervalHours());
+    }
+
+    /**
+     * Queues the removal of everything a source delivered: values over time, links, and objects that no other
+     * source has. It has to be switched off, so that nothing new arrives meanwhile.
+     */
+    @Transactional
+    public void removeData(UUID id) {
+        DataSource source = store.getForUpdate(id);
+        requireIdle(source);
+        if (source.active()) throw new OntologyException(ErrorCode.CONFLICT, "Switch the data source off first");
+        jobs.enqueueOnce(RemoveDataJob.TYPE, id.toString(), Map.of("dataSourceId", id));
+        audit.record("CONFIG", "DATA_SOURCE_DATA_REMOVED", "data_source", id, Map.of("name", source.apiName()));
     }
 
     /** The objects stay; only the connection to the source goes. */
