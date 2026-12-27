@@ -23,6 +23,10 @@ const AVAILABLE_SCOPES = [
  * of newly-minted keys to the user exactly once. The backend never returns
  * the raw value after creation, so this is the only safe point to copy it.
  */
+function errorMessage(e: unknown, fallback: string) {
+  return e instanceof Error && e.message ? e.message : fallback
+}
+
 export function ApiKeys() {
   const [keys, setKeys] = useState<ApiKey[]>([])
   const [loading, setLoading] = useState(true)
@@ -43,8 +47,8 @@ export function ApiKeys() {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       const data = await resp.json()
       setKeys(Array.isArray(data) ? data : [])
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to load API keys')
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to load API keys'))
     } finally {
       setLoading(false)
     }
@@ -77,8 +81,8 @@ export function ApiKeys() {
       setNewName('')
       setSelectedScopes(['read'])
       await load()
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to create API key')
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to create API key'))
     } finally {
       setCreating(false)
     }
@@ -92,8 +96,8 @@ export function ApiKeys() {
       const resp = await fetch(`/api/v1/api-keys/${id}`, { method: 'DELETE' })
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`)
       await load()
-    } catch (e: any) {
-      setError(e.message ?? 'Failed to revoke key')
+    } catch (e) {
+      setError(errorMessage(e, 'Failed to revoke key'))
     }
   }
 

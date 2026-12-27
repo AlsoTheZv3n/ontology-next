@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { Settings, User, Shield, Bell, Database, Key, Globe, Moon } from 'lucide-react'
+import { User, Shield, Bell, Globe, Moon } from 'lucide-react'
 
 function SettingSection({ icon: Icon, title, description, children }: {
   icon: React.ElementType; title: string; description: string; children: React.ReactNode

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useCallback, useState, useEffect } from 'react'
 import {
   RefreshCw,
   Plus,
@@ -27,12 +27,13 @@ function getStatus(c: DataSource): string {
   return 'ACTIVE'
 }
 
-function getConnectorIcon(connectorType: string) {
+function ConnectorIcon({ connectorType }: { connectorType: string }) {
   const t = connectorType.toUpperCase()
-  if (t.includes('S3') || t.includes('CLOUD')) return Cloud
-  if (t.includes('SNOW')) return Snowflake
-  if (t.includes('FILE') || t.includes('CSV')) return HardDrive
-  return Database
+  const props = { size: 18, className: 'text-accent' }
+  if (t.includes('S3') || t.includes('CLOUD')) return <Cloud {...props} />
+  if (t.includes('SNOW')) return <Snowflake {...props} />
+  if (t.includes('FILE') || t.includes('CSV')) return <HardDrive {...props} />
+  return <Database {...props} />
 }
 
 /* ---------- Mini Sparkline ---------- */
@@ -93,7 +94,7 @@ function SourceCard({
 }) {
   const status = getStatus(connector)
   const st = statusStyles[status] ?? statusStyles.OFFLINE
-  const ConnIcon = getConnectorIcon(connector.connectorType)
+
 
   return (
     <div className="glass-card rounded-xl p-6 flex flex-col">
@@ -101,7 +102,7 @@ function SourceCard({
       <div className="flex items-start justify-between mb-4">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-xl bg-accent/15">
-            <ConnIcon size={18} className="text-accent" />
+            <ConnectorIcon connectorType={connector.connectorType} />
           </div>
           <div>
             <h3 className="text-sm font-semibold text-on-surface">
@@ -276,18 +277,22 @@ export function ConnectorManager() {
   const [connectors, setConnectors] = useState<DataSource[]>([])
   const [creating, setCreating] = useState(false)
 
-  const fetchConnectors = async () => {
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  const fetchConnectors = useCallback(async () => {
     try {
       const res = await fetch('/api/v1/connectors')
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
       setConnectors(await res.json())
-    } catch {
-      /* empty */
+      setLoadError(null)
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Failed to load connectors')
     }
-  }
+  }, [])
 
   useEffect(() => {
-    fetchConnectors()
-  }, [])
+    void fetchConnectors()
+  }, [fetchConnectors])
 
   const deleteConnector = async (id: string) => {
     await fetch(`/api/v1/connectors/${id}`, { method: 'DELETE' })
@@ -325,6 +330,12 @@ export function ConnectorManager() {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <p role="alert" className="mb-6 text-sm text-error">
+          Could not load data sources: {loadError}
+        </p>
+      )}
 
       {/* Stats Bar */}
       <div className="grid grid-cols-4 gap-4 mb-8">

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@apollo/client'
-import { GET_ALL_OBJECT_TYPES, SEARCH_OBJECTS } from '@/api/graphql/queries'
-import { BookOpen, Search, FileText, Database, GitFork, Zap, ChevronRight } from 'lucide-react'
+import { GET_ALL_OBJECT_TYPES } from '@/api/graphql/queries'
+import { BookOpen, Search, FileText, Database, GitFork, ChevronRight } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import type { ObjectTypeSchema } from '@/types'
 

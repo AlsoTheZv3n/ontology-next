@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@apollo/client'
 import { GET_ALL_OBJECT_TYPES, GET_LINK_TYPES } from '@/api/graphql/queries'
 import { useNavigate } from 'react-router-dom'
@@ -11,6 +11,24 @@ import {
   Boxes,
 } from 'lucide-react'
 import type { ObjectTypeSchema, LinkTypeSchema } from '@/types'
+
+function ZoomButton({ label, onClick, children }: {
+  label: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="p-2 rounded-lg text-on-surface-dim hover:text-on-surface transition-colors"
+      style={{ background: 'rgba(23, 31, 51, 0.8)', backdropFilter: 'blur(12px)' }}
+    >
+      {children}
+    </button>
+  )
+}
 
 export function GraphView() {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -25,8 +43,8 @@ export function GraphView() {
   const { data: otData } = useQuery(GET_ALL_OBJECT_TYPES)
   const { data: ltData } = useQuery(GET_LINK_TYPES)
 
-  const objectTypes: ObjectTypeSchema[] = otData?.getAllObjectTypes ?? []
-  const linkTypes: LinkTypeSchema[] = ltData?.getLinkTypes ?? []
+  const objectTypes: ObjectTypeSchema[] = useMemo(() => otData?.getAllObjectTypes ?? [], [otData])
+  const linkTypes: LinkTypeSchema[] = useMemo(() => ltData?.getLinkTypes ?? [], [ltData])
 
   useEffect(() => {
     if (!containerRef.current || objectTypes.length === 0) return
@@ -178,23 +196,15 @@ export function GraphView() {
 
           {/* Zoom Controls - top left, glass morphism */}
           <div className="absolute top-4 left-4 flex flex-col gap-1 z-10">
-            {[
-              { icon: ZoomIn, handler: handleZoomIn },
-              { icon: ZoomOut, handler: handleZoomOut },
-              { icon: Maximize2, handler: handleFit },
-            ].map(({ icon: Icon, handler }, i) => (
-              <button
-                key={i}
-                onClick={handler}
-                className="p-2 rounded-lg text-on-surface-dim hover:text-on-surface transition-colors"
-                style={{
-                  background: 'rgba(23, 31, 51, 0.8)',
-                  backdropFilter: 'blur(12px)',
-                }}
-              >
-                <Icon size={16} />
-              </button>
-            ))}
+            <ZoomButton label="Zoom in" onClick={handleZoomIn}>
+              <ZoomIn size={16} />
+            </ZoomButton>
+            <ZoomButton label="Zoom out" onClick={handleZoomOut}>
+              <ZoomOut size={16} />
+            </ZoomButton>
+            <ZoomButton label="Fit graph to view" onClick={handleFit}>
+              <Maximize2 size={16} />
+            </ZoomButton>
           </div>
 
           {/* Node Detail Panel - bottom left */}

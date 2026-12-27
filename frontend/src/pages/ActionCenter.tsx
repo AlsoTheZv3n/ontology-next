@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useQuery } from '@apollo/client'
 import { GET_ACTION_LOG, GET_ACTION_TYPES } from '@/api/graphql/queries'
 import {
-  Activity,
   ChevronDown,
   ChevronRight,
   AlertTriangle,
