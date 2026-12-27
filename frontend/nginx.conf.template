@@ -9,6 +9,16 @@ map $http_x_forwarded_proto $forwarded_proto {
     ''      $scheme;
 }
 
+# Without the port, the backend takes requests of its own pages for ones of another site
+map $http_host $host_port {
+    ~:(?<port>[0-9]+)$ $port;
+    default            '';
+}
+map $http_x_forwarded_port $forwarded_port {
+    default $http_x_forwarded_port;
+    ''      $host_port;
+}
+
 server {
     listen 8080;
     server_tokens off;
@@ -27,6 +37,7 @@ server {
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header X-Forwarded-Port $forwarded_port;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_request_buffering off;
