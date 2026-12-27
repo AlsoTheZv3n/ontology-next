@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.cdc;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaDataSourceRepository;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
@@ -113,7 +113,7 @@ public class CdcEventConsumer {
 
         if (dataSourceOpt.isPresent()) {
             var dataSource = dataSourceOpt.get();
-            String externalId = payload.has("id") ? payload.get("id").asText() : null;
+            String externalId = payload.has("id") ? payload.get("id").asString() : null;
 
             if (externalId != null && dataSource.getObjectTypeId() != null) {
                 if ("d".equalsIgnoreCase(operation)) {

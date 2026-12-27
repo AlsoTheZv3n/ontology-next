@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.notification.channels;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.notification.NotificationChannel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,15 +29,11 @@ public class SlackChannel implements NotificationChannel {
     private final ObjectMapper mapper;
     private final HttpClient httpClient;
 
-    public SlackChannel(ObjectMapper mapper) {
-        this(mapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-    }
-
     @Override public String name() { return "SLACK"; }
 
     @Override
     public DeliveryResult send(NotificationRequest req, JsonNode cfg) {
-        String url = cfg == null ? "" : cfg.path("webhookUrl").asText("");
+        String url = cfg == null ? "" : cfg.path("webhookUrl").asString("");
         if (url.isBlank()) return DeliveryResult.fail("no webhookUrl configured");
 
         Map<String, Object> payload = Map.of(

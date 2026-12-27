@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.quality;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

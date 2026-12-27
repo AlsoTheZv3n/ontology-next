@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.quality;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
@@ -129,14 +129,14 @@ public class DuplicateDetectionService {
         try {
             JsonNode props = mapper.readTree(
                     entity.getProperties() == null ? "{}" : entity.getProperties());
-            String email = props.path("email").asText("");
+            String email = props.path("email").asString("");
             if (!email.isBlank() && email.contains("@")) {
                 String local = email.substring(0, email.indexOf('@'))
                         .toLowerCase(Locale.ROOT);
                 return "email:" + local.substring(0, Math.min(3, local.length()));
             }
             for (String nameField : new String[]{"name", "displayName", "company_name"}) {
-                String name = props.path(nameField).asText("");
+                String name = props.path(nameField).asString("");
                 if (!name.isBlank()) {
                     return "name:" + soundexSafe(name);
                 }

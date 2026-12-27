@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.ml;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import lombok.RequiredArgsConstructor;

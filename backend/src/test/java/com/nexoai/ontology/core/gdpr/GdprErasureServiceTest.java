@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.gdpr;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -52,10 +52,10 @@ class GdprErasureServiceTest {
                 "{\"name\":\"Hans Muster\",\"email\":\"user@x.ch\",\"phone\":\"+41 79 111\"}");
         JsonNode out = service.redact(in, "user@x.ch");
 
-        assertThat(out.path("email").asText())
+        assertThat(out.path("email").asString())
                 .startsWith("deleted-")
                 .endsWith("@example.invalid");
-        assertThat(out.path("name").asText()).isEqualTo("[Redacted]");
+        assertThat(out.path("name").asString()).isEqualTo("[Redacted]");
         assertThat(out.path("phone").isNull()).isTrue();
     }
 
@@ -66,8 +66,8 @@ class GdprErasureServiceTest {
         JsonNode out = service.redact(in, "user@x.ch");
 
         assertThat(out.toString()).doesNotContain("user@x.ch");
-        assertThat(out.path("reporter").path("name").asText()).isEqualTo("[Redacted]");
-        assertThat(out.path("title").asText()).isEqualTo("Bug"); // untouched
+        assertThat(out.path("reporter").path("name").asString()).isEqualTo("[Redacted]");
+        assertThat(out.path("title").asString()).isEqualTo("Bug"); // untouched
     }
 
     @Test
@@ -77,10 +77,10 @@ class GdprErasureServiceTest {
                 """);
         JsonNode out = service.redact(in, "user@x.ch");
 
-        assertThat(out.path("contacts").get(0).path("email").asText())
+        assertThat(out.path("contacts").get(0).path("email").asString())
                 .startsWith("deleted-");
         // Second contact was unrelated to the subject — must remain unchanged.
-        assertThat(out.path("contacts").get(1).path("email").asText()).isEqualTo("other@y.ch");
+        assertThat(out.path("contacts").get(1).path("email").asString()).isEqualTo("other@y.ch");
     }
 
     @Test

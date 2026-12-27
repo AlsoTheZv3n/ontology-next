@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.reporting;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -75,7 +75,7 @@ public class CsvExporter {
             // Keep values as JsonNode so stringify() can format nested
             // objects/arrays as their JSON text rather than Map.toString().
             Map<String, Object> asMap = new java.util.LinkedHashMap<>();
-            var fields = n.fields();
+            var fields = n.properties().iterator();
             while (fields.hasNext()) {
                 var e = fields.next();
                 asMap.put(e.getKey(), e.getValue());
@@ -128,7 +128,7 @@ public class CsvExporter {
         if (v == null) return "";
         if (v instanceof JsonNode n) {
             if (n.isNull()) return "";
-            return n.isValueNode() ? n.asText() : n.toString();
+            return n.isValueNode() ? n.asString() : n.toString();
         }
         return String.valueOf(v);
     }

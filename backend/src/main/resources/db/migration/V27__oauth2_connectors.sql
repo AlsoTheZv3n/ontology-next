@@ -19,7 +19,7 @@ CREATE TABLE connector_oauth_clients (
 CREATE TABLE connector_oauth_states (
     state              TEXT PRIMARY KEY,
     tenant_id          UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-    user_id            UUID REFERENCES users(id),
+    user_id            UUID REFERENCES tenant_users(id),
     connector_id       VARCHAR(100) NOT NULL,
     redirect_after     TEXT,
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),

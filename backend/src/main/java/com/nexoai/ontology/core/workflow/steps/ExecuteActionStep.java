@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.service.action.ActionEngine;
 import com.nexoai.ontology.core.workflow.WorkflowContext;
 import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
@@ -39,10 +39,10 @@ public class ExecuteActionStep implements WorkflowStepExecutor {
 
     @Override
     public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        String actionType = cfg.path("actionType").asText("");
+        String actionType = cfg.path("actionType").asString("");
         if (actionType.isBlank()) return StepResult.fail("missing actionType");
 
-        String expr = cfg.path("objectIdExpr").asText("$.triggerData.id");
+        String expr = cfg.path("objectIdExpr").asString("$.triggerData.id");
         String idStr = resolvePath(ctx.root(), expr);
         if (idStr == null || idStr.isBlank()) {
             return StepResult.fail("could not resolve objectId from " + expr);
@@ -75,6 +75,6 @@ public class ExecuteActionStep implements WorkflowStepExecutor {
             if (cur == null || cur.isNull()) return null;
             cur = cur.get(seg);
         }
-        return cur == null || cur.isNull() ? null : cur.asText();
+        return cur == null || cur.isNull() ? null : cur.asString(null);
     }
 }

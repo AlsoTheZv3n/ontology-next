@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.service.object;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.ObjectLinkEntity;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectLinkRepository;
@@ -161,8 +161,8 @@ public class GraphQueryService {
     private String extractLabel(JsonNode props, String typeName) {
         // Try common label properties
         for (String key : List.of("name", "displayName", "title", "label", "id")) {
-            if (props.has(key) && props.get(key).isTextual()) {
-                return props.get(key).asText();
+            if (props.has(key) && props.get(key).isString()) {
+                return props.get(key).asString();
             }
         }
         return typeName;

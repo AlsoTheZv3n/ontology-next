@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.entityresolution;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;

@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.workflow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -90,8 +90,8 @@ public class WorkflowService {
 
             for (int i = 0; i < steps.size(); i++) {
                 JsonNode step = steps.get(i);
-                String type = step.path("type").asText("LOG");
-                String name = step.path("name").asText("step-" + (i + 1));
+                String type = step.path("type").asString("LOG");
+                String name = step.path("name").asString("step-" + (i + 1));
 
                 if (ctx.isSkipRest()) {
                     stepResults.add(stepEntry(i, name, type, "SKIPPED", null,

@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.connector;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;

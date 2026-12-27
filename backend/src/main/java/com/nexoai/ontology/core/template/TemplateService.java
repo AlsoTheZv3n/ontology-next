@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.template;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -66,9 +66,9 @@ public class TemplateService {
             if (properties != null && properties.isArray()) {
                 for (JsonNode prop : properties) {
                     UUID propId = UUID.randomUUID();
-                    String apiName = prop.get("apiName").asText();
-                    String propDisplayName = prop.get("displayName").asText();
-                    String dataType = prop.get("dataType").asText();
+                    String apiName = prop.get("apiName").asString();
+                    String propDisplayName = prop.get("displayName").asString();
+                    String dataType = prop.get("dataType").asString();
                     boolean isPrimaryKey = prop.has("isPrimaryKey") && prop.get("isPrimaryKey").asBoolean();
                     boolean isRequired = prop.has("isRequired") && prop.get("isRequired").asBoolean();
 

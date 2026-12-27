@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.service.object;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.adapters.out.persistence.entity.ObjectLinkEntity;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectLinkRepository;
@@ -123,7 +123,7 @@ public class OntologyObjectService {
         ObjectNode merged = existing.deepCopy().isObject()
                 ? (ObjectNode) existing.deepCopy()
                 : objectMapper.createObjectNode();
-        newProperties.fields().forEachRemaining(f -> merged.set(f.getKey(), f.getValue()));
+        newProperties.properties().forEach(f -> merged.set(f.getKey(), f.getValue()));
 
         entity.setProperties(merged.toString());
         var saved = objectRepository.save(entity);

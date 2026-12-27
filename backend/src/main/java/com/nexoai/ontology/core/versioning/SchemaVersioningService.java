@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.versioning;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.adapters.out.persistence.entity.SchemaMigrationEntity;
 import com.nexoai.ontology.adapters.out.persistence.entity.SchemaVersionEntity;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
@@ -80,12 +80,12 @@ public class SchemaVersioningService {
 
         if (currentSchema.has("properties") && currentSchema.get("properties").isArray()) {
             for (JsonNode p : currentSchema.get("properties")) {
-                currentProps.add(p.get("apiName").asText());
+                currentProps.add(p.get("apiName").asString());
             }
         }
         if (proposedSchema.has("properties") && proposedSchema.get("properties").isArray()) {
             for (JsonNode p : proposedSchema.get("properties")) {
-                proposedProps.add(p.get("apiName").asText());
+                proposedProps.add(p.get("apiName").asString());
             }
         }
 

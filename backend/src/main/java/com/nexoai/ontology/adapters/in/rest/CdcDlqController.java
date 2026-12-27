@@ -1,7 +1,7 @@
 package com.nexoai.ontology.adapters.in.rest;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.cdc.CdcEventConsumer;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Tags;
@@ -80,8 +80,8 @@ public class CdcDlqController {
 
         try {
             JsonNode event = mapper.readTree(row.get("event_data").toString());
-            String operation = event.path("operation").asText("u");
-            String table = event.path("source_table").asText("");
+            String operation = event.path("operation").asString("u");
+            String table = event.path("source_table").asString("");
             JsonNode data = event.path("data");
             long tsMs = event.path("ts_ms").asLong(0L);
 

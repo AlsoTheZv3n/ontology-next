@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.workflow.WorkflowContext;
 import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
 import lombok.RequiredArgsConstructor;
@@ -36,7 +36,7 @@ public class ConditionStep implements WorkflowStepExecutor {
 
     @Override
     public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        String expr = cfg.path("expression").asText("");
+        String expr = cfg.path("expression").asString("");
         if (expr.isBlank()) return StepResult.fail("missing expression");
 
         boolean matched;
@@ -65,7 +65,7 @@ public class ConditionStep implements WorkflowStepExecutor {
                 (rhsLit.charAt(0) == '"' || rhsLit.charAt(0) == '\'') &&
                 rhsLit.charAt(rhsLit.length() - 1) == rhsLit.charAt(0)) {
             String s = rhsLit.substring(1, rhsLit.length() - 1);
-            String l = lhs == null || lhs.isNull() ? null : lhs.asText();
+            String l = lhs == null || lhs.isNull() ? null : lhs.asString("");
             return compareStrings(l, s, op);
         }
         if ("true".equalsIgnoreCase(rhsLit) || "false".equalsIgnoreCase(rhsLit)) {
@@ -80,7 +80,7 @@ public class ConditionStep implements WorkflowStepExecutor {
         }
         // Numeric
         double r = Double.parseDouble(rhsLit);
-        double l = lhs == null || lhs.isNull() ? Double.NaN : lhs.asDouble();
+        double l = lhs == null || lhs.isNull() ? Double.NaN : lhs.asDouble(Double.NaN);
         if (Double.isNaN(l)) return false;
         return switch (op) {
             case "==" -> l == r;

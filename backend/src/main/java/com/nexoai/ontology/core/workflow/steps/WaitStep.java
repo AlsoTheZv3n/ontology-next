@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.workflow.WorkflowContext;
 import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
 import lombok.RequiredArgsConstructor;

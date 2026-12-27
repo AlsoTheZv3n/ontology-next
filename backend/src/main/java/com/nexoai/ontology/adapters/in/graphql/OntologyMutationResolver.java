@@ -1,7 +1,7 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.domain.action.ActionResult;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.service.action.ActionEngine;

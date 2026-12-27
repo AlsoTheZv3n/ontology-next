@@ -1,6 +1,6 @@
 package com.nexoai.ontology.config.websocket;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.cdc.ObjectChangeEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

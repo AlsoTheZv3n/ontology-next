@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.agent.llm.providers;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.agent.llm.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -129,22 +129,22 @@ public class AnthropicLlmProvider implements LlmProvider {
 
             if (root.has("content") && root.get("content").isArray()) {
                 for (JsonNode block : root.get("content")) {
-                    String type = block.has("type") ? block.get("type").asText() : "";
+                    String type = block.has("type") ? block.get("type").asString() : "";
                     if ("text".equals(type)) {
-                        textContent.append(block.get("text").asText());
+                        textContent.append(block.get("text").asString());
                     } else if ("tool_use".equals(type)) {
                         Map<String, Object> args = objectMapper.convertValue(
                                 block.get("input"), Map.class);
                         toolCalls.add(new LlmResponse.LlmToolCall(
-                                block.get("id").asText(),
-                                block.get("name").asText(),
+                                block.get("id").asString(),
+                                block.get("name").asString(),
                                 args != null ? args : Map.of()
                         ));
                     }
                 }
             }
 
-            String stopReason = root.has("stop_reason") ? root.get("stop_reason").asText() : "end_turn";
+            String stopReason = root.has("stop_reason") ? root.get("stop_reason").asString() : "end_turn";
             int inputTokens = root.has("usage") && root.get("usage").has("input_tokens")
                     ? root.get("usage").get("input_tokens").asInt() : 0;
             int outputTokens = root.has("usage") && root.get("usage").has("output_tokens")

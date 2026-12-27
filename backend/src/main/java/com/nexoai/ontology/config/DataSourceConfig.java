@@ -1,7 +1,7 @@
 package com.nexoai.ontology.config;
 
 import com.zaxxer.hikari.HikariDataSource;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,13 +20,6 @@ import javax.sql.DataSource;
  */
 @Configuration
 public class DataSourceConfig {
-
-    /** Raw connection properties — username/password/url read from spring.datasource.* */
-    @Bean
-    @ConfigurationProperties("spring.datasource")
-    public DataSourceProperties dataSourceProperties() {
-        return new DataSourceProperties();
-    }
 
     /** HikariCP pool — picks up spring.datasource.hikari.* and credentials. */
     @Bean

@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.quality;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import com.nexoai.ontology.core.entityresolution.EntityResolutionEngine;

@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.workflow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.workflow.steps.ConditionStep;
 import com.nexoai.ontology.core.workflow.steps.LogStep;
 import com.nexoai.ontology.core.workflow.steps.WaitStep;
@@ -65,9 +65,9 @@ class WorkflowServiceTest {
                     try {
                         JsonNode arr = mapper.readTree(s);
                         return arr.isArray() && arr.size() == 1
-                                && "OK".equals(arr.get(0).path("status").asText())
-                                && "LOG".equals(arr.get(0).path("type").asText())
-                                && "hi".equals(arr.get(0).path("output").path("logged").asText());
+                                && "OK".equals(arr.get(0).path("status").asString())
+                                && "LOG".equals(arr.get(0).path("type").asString())
+                                && "hi".equals(arr.get(0).path("output").path("logged").asString());
                     } catch (Exception e) { return false; }
                 }),
                 anyString());
@@ -87,9 +87,9 @@ class WorkflowServiceTest {
                     try {
                         JsonNode arr = mapper.readTree(s);
                         return arr.size() == 2
-                                && "OK".equals(arr.get(0).path("status").asText())
+                                && "OK".equals(arr.get(0).path("status").asString())
                                 && !arr.get(0).path("output").path("matched").asBoolean()
-                                && "SKIPPED".equals(arr.get(1).path("status").asText());
+                                && "SKIPPED".equals(arr.get(1).path("status").asString());
                     } catch (Exception e) { return false; }
                 }),
                 anyString());
@@ -110,7 +110,7 @@ class WorkflowServiceTest {
                         JsonNode arr = mapper.readTree(s);
                         return arr.size() == 2
                                 && arr.get(0).path("output").path("matched").asBoolean()
-                                && "OK".equals(arr.get(1).path("status").asText());
+                                && "OK".equals(arr.get(1).path("status").asString());
                     } catch (Exception e) { return false; }
                 }),
                 anyString());
@@ -130,8 +130,8 @@ class WorkflowServiceTest {
                     try {
                         JsonNode arr = mapper.readTree(s);
                         return arr.size() == 1
-                                && "FAILED".equals(arr.get(0).path("status").asText())
-                                && arr.get(0).path("error").asText().contains("unknown step type");
+                                && "FAILED".equals(arr.get(0).path("status").asString())
+                                && arr.get(0).path("error").asString().contains("unknown step type");
                     } catch (Exception e) { return false; }
                 }),
                 anyString());
@@ -148,7 +148,7 @@ class WorkflowServiceTest {
                     try {
                         JsonNode entry = mapper.readTree(s).get(0);
                         return entry.path("durationMs").asLong() >= 20
-                                && !entry.path("executedAt").asText().isBlank();
+                                && !entry.path("executedAt").asString().isBlank();
                     } catch (Exception e) { return false; }
                 }),
                 anyString());

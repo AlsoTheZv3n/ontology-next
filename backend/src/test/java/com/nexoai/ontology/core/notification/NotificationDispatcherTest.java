@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.notification;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.nexoai.ontology.core.notification.channels.SlackChannel;
 import com.nexoai.ontology.core.notification.channels.TeamsChannel;
@@ -78,7 +78,7 @@ class NotificationDispatcherTest {
         assertThat(r.success()).isTrue();
         assertThat(hits.get()).isEqualTo(1);
         JsonNode body = mapper.readTree(lastBody.get());
-        assertThat(body.path("text").asText()).isEqualTo("Sync failed");
+        assertThat(body.path("text").asString()).isEqualTo("Sync failed");
         assertThat(body.path("blocks").isArray()).isTrue();
         assertThat(body.path("blocks").size()).isEqualTo(3);
     }
@@ -112,8 +112,8 @@ class NotificationDispatcherTest {
 
         assertThat(r.success()).isTrue();
         JsonNode body = mapper.readTree(lastBody.get());
-        assertThat(body.path("@type").asText()).isEqualTo("MessageCard");
-        assertThat(body.path("title").asText()).isEqualTo("High revenue");
+        assertThat(body.path("@type").asString()).isEqualTo("MessageCard");
+        assertThat(body.path("title").asString()).isEqualTo("High revenue");
     }
 
     @Test

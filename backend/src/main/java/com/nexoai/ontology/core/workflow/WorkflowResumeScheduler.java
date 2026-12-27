@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.workflow;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -117,8 +117,8 @@ public class WorkflowResumeScheduler {
         String finalStatus = "COMPLETED";
         for (int i = currentStep; i < steps.size(); i++) {
             JsonNode step = steps.get(i);
-            String type = step.path("type").asText("LOG");
-            String name = step.path("name").asText("step-" + (i + 1));
+            String type = step.path("type").asString("LOG");
+            String name = step.path("name").asString("step-" + (i + 1));
 
             WorkflowStepExecutor exec = executors.get(type);
             long t0 = System.currentTimeMillis();

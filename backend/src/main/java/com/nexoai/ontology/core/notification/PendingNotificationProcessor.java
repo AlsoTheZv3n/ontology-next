@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.notification;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -141,7 +141,7 @@ public class PendingNotificationProcessor {
                     continue;
                 }
                 for (JsonNode e : events) {
-                    if (eventType.equalsIgnoreCase(e.asText())) {
+                    if (eventType.equalsIgnoreCase(e.asString())) {
                         channels.add(String.valueOf(row.get("channel")));
                         break;
                     }

@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.agent;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectTypeRepository;
 import com.nexoai.ontology.core.agent.llm.LlmToolDefinition;
 import com.nexoai.ontology.core.ml.SemanticSearchService;

@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.agent;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.*;
 import com.nexoai.ontology.adapters.out.persistence.repository.*;
 import com.nexoai.ontology.config.websocket.WebSocketPublisher;
@@ -339,7 +339,7 @@ public class AgentSessionService {
         return m;
     }
 
-    private com.fasterxml.jackson.databind.JsonNode parseJson(String json) {
+    private tools.jackson.databind.JsonNode parseJson(String json) {
         if (json == null) return objectMapper.createArrayNode();
         try { return objectMapper.readTree(json); }
         catch (Exception e) { return objectMapper.createArrayNode(); }

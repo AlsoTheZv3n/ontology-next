@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.workflow.WorkflowContext;
 import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +25,7 @@ public class LogStep implements WorkflowStepExecutor {
 
     @Override
     public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        String message = cfg.path("message").asText("");
+        String message = cfg.path("message").asString("");
         log.info("[workflow] {}", message);
         ObjectNode out = mapper.createObjectNode();
         out.put("logged", message);

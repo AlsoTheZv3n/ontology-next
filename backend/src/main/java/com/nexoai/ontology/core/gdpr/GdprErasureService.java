@@ -1,9 +1,9 @@
 package com.nexoai.ontology.core.gdpr;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -217,9 +217,9 @@ public class GdprErasureService {
     /** True if any string value anywhere in the tree contains {@code lower}. */
     static boolean containsEmail(JsonNode n, String lower) {
         if (n == null) return false;
-        if (n.isTextual()) return n.asText("").toLowerCase(Locale.ROOT).contains(lower);
+        if (n.isString()) return n.asString("").toLowerCase(Locale.ROOT).contains(lower);
         if (n.isObject()) {
-            var it = n.fields();
+            var it = n.properties().iterator();
             while (it.hasNext()) if (containsEmail(it.next().getValue(), lower)) return true;
         }
         if (n.isArray()) for (JsonNode c : n) if (containsEmail(c, lower)) return true;
@@ -231,13 +231,13 @@ public class GdprErasureService {
         if (n == null) return null;
         if (n.isObject()) {
             ObjectNode copy = mapper.createObjectNode();
-            var it = n.fields();
+            var it = n.properties().iterator();
             while (it.hasNext()) {
                 var e = it.next();
                 String k = e.getKey();
                 JsonNode v = e.getValue();
-                if (v.isTextual()) {
-                    String s = v.asText();
+                if (v.isString()) {
+                    String s = v.asString();
                     if (s.toLowerCase(Locale.ROOT).contains(emailLower)) {
                         copy.put(k, "deleted-" + randomTail() + "@example.invalid");
                     } else if (NAME_KEYS.contains(k)) {

@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.entityresolution;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
@@ -138,7 +138,7 @@ public class EntityResolutionEngine {
 
     private String textValue(JsonNode node, String field) {
         JsonNode v = node.get(field);
-        return v == null || v.isNull() ? null : v.asText();
+        return v == null || v.isNull() ? null : v.asString(null);
     }
 
     private JsonNode parseProps(String propertiesJson) {

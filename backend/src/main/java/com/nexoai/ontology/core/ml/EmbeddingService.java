@@ -1,11 +1,9 @@
 package com.nexoai.ontology.core.ml;
 
-import ai.djl.huggingface.tokenizers.HuggingFaceTokenizer;
 import ai.djl.huggingface.translator.TextEmbeddingTranslatorFactory;
 import ai.djl.inference.Predictor;
 import ai.djl.repository.zoo.Criteria;
 import ai.djl.repository.zoo.ZooModel;
-import com.fasterxml.jackson.databind.JsonNode;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import jakarta.annotation.PostConstruct;
@@ -13,43 +11,45 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 
+import java.io.IOException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 /**
- * Real transformer-based embedding service using sentence-transformers/all-MiniLM-L6-v2 (384-dim).
+ * Sentence embeddings with all-MiniLM-L6-v2 (384 dimensions) on ONNX Runtime.
  *
- * Three loading strategies (in order):
- * 1. Local ONNX file at `nexo.ml.model-path` (for production with pre-downloaded model)
- * 2. HuggingFace Hub via DJL ONNX model zoo (auto-download first run)
- * 3. Fallback: deterministic hash-based pseudo-embedding (only when `nexo.ml.fail-fast=false`)
+ * The model directory comes from {@code nexo.ml.model-path}. When that is empty and
+ * {@code nexo.ml.auto-download} is on, the files are fetched once at startup. Without a model
+ * the service either refuses to start ({@code nexo.ml.fail-fast}) or degrades to a hash
+ * embedding, which is reported under its own model name so the two are never confused.
  *
- * Embeddings are mean-pooled and L2-normalized, so cosine similarity = dot product.
+ * Embeddings are mean-pooled and L2-normalised, so cosine similarity equals the dot product.
  */
 @Service
 @Slf4j
 public class EmbeddingService {
 
-    private static final String MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2";
+    static final String REAL_MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2";
+    static final String FALLBACK_MODEL_NAME = "hash-fallback";
     public static final int EMBEDDING_DIMENSION = 384;
 
-    @Value("${nexo.ml.model-path:}")
-    private String modelPath;
-
-    @Value("${nexo.ml.fail-fast:false}")
-    private boolean failFast;
-
     private final MeterRegistry meterRegistry;
+    private final String modelPath;
+    private final boolean failFast;
+    private final boolean autoDownload;
 
-    private HuggingFaceTokenizer tokenizer;
     private ZooModel<String, float[]> model;
-    private Predictor<String, float[]> predictor;
     private Timer embedTimer;
-    private boolean realModelAvailable = false;
 
-    public EmbeddingService(MeterRegistry meterRegistry) {
+    public EmbeddingService(MeterRegistry meterRegistry,
+                            @Value("${nexo.ml.model-path:}") String modelPath,
+                            @Value("${nexo.ml.fail-fast:true}") boolean failFast,
+                            @Value("${nexo.ml.auto-download:false}") boolean autoDownload) {
         this.meterRegistry = meterRegistry;
+        this.modelPath = modelPath;
+        this.failFast = failFast;
+        this.autoDownload = autoDownload;
     }
 
     @PostConstruct
@@ -57,158 +57,137 @@ public class EmbeddingService {
         embedTimer = Timer.builder("nexo.embedding.latency")
                 .description("Time to generate a single embedding")
                 .register(meterRegistry);
-
         try {
-            tokenizer = HuggingFaceTokenizer.newInstance(MODEL_NAME);
-            log.info("Tokenizer loaded for {}", MODEL_NAME);
-        } catch (Exception e) {
-            log.error("Failed to load tokenizer", e);
-            if (failFast) {
-                throw new IllegalStateException("Tokenizer required", e);
+            Path dir = locateModel();
+            model = load(dir);
+            int dimension = predict("probe").length;
+            if (dimension != EMBEDDING_DIMENSION) {
+                throw new IllegalStateException("Unexpected embedding dimension " + dimension);
             }
-            return;
-        }
-
-        // Try to load real transformer model (local ONNX -> PyTorch from zoo -> fallback)
-        try {
-            model = loadModel();
-            predictor = model.newPredictor();
-            realModelAvailable = true;
-            log.info("Real transformer model loaded successfully");
-
-        } catch (Exception e) {
-            log.warn("Could not load transformer model: {}", e.getMessage());
+            log.info("Embedding model {} loaded from {} ({} dimensions)", REAL_MODEL_NAME, dir, dimension);
+        } catch (Exception | LinkageError e) {
+            closeModel();
             if (failFast) {
-                throw new IllegalStateException(
-                        "Embedding model required for production (nexo.ml.fail-fast=true)", e);
+                throw new IllegalStateException("Embedding model could not be loaded. Set "
+                        + "nexo.ml.model-path to a directory with model.onnx and tokenizer.json.", e);
             }
-            log.warn("Falling back to hash-based pseudo-embeddings. NOT SUITABLE FOR PRODUCTION.");
-            realModelAvailable = false;
+            log.warn("Embedding model unavailable ({}). Using hash embeddings: semantic search "
+                    + "returns no meaningful similarity.", e.getMessage());
         }
     }
 
-    private ZooModel<String, float[]> loadModel() throws Exception {
-        // Strategy 1: Local model directory (production - preferred)
+    private Path locateModel() throws IOException {
         if (modelPath != null && !modelPath.isBlank()) {
-            Path path = Paths.get(modelPath);
-            log.info("Loading model from local path: {}", path);
-            return Criteria.builder()
-                    .setTypes(String.class, float[].class)
-                    .optModelPath(path)
-                    .optEngine("PyTorch")
-                    .optTranslatorFactory(new TextEmbeddingTranslatorFactory())
-                    .build()
-                    .loadModel();
+            return EmbeddingModelFiles.requireComplete(Path.of(modelPath));
         }
+        if (autoDownload) {
+            return EmbeddingModelFiles.downloadInto(EmbeddingModelFiles.defaultCacheDir());
+        }
+        throw new IOException("nexo.ml.model-path is not set");
+    }
 
-        // Strategy 2: PyTorch model zoo with built-in sentence-transformers translator
-        // (downloads from HuggingFace on first run, cached in ~/.djl.ai/)
-        String url = "djl://ai.djl.huggingface.pytorch/" + MODEL_NAME;
-        log.info("Loading PyTorch model from zoo: {}", url);
+    private static ZooModel<String, float[]> load(Path dir) throws Exception {
         return Criteria.builder()
                 .setTypes(String.class, float[].class)
-                .optModelUrls(url)
-                .optEngine("PyTorch")
+                .optModelPath(dir)
+                .optModelName("model")
+                .optEngine("OnnxRuntime")
+                .optArgument("includeTokenTypes", "true")
+                .optArgument("pooling", "mean")
+                .optArgument("normalize", "true")
+                .optArgument("truncation", "true")
+                .optArgument("maxLength", "256")
                 .optTranslatorFactory(new TextEmbeddingTranslatorFactory())
                 .build()
                 .loadModel();
     }
 
-    public boolean isAvailable() {
-        return tokenizer != null;
-    }
-
     public boolean isRealModelAvailable() {
-        return realModelAvailable;
+        return model != null;
     }
 
+    /** Name under which vectors of the active model are stored. */
     public String getModelName() {
-        return MODEL_NAME;
+        return isRealModelAvailable() ? REAL_MODEL_NAME : FALLBACK_MODEL_NAME;
     }
 
-    /**
-     * Generate a 384-dim L2-normalized embedding for the given text.
-     * Uses real transformer if available, else falls back to hash-embedding.
-     */
+    /** Generates a 384-dimensional, L2-normalised embedding for the given text. */
     public float[] embed(String text) {
         if (text == null || text.isBlank()) {
             return new float[EMBEDDING_DIMENSION];
         }
-
         meterRegistry.counter("nexo.embeddings.total").increment();
         String normalized = normalize(text);
-
-        if (realModelAvailable && predictor != null) {
-            return embedTimer.record(() -> realEmbed(normalized));
+        if (!isRealModelAvailable()) {
+            meterRegistry.counter("nexo.embeddings.fallback").increment();
+            return hashEmbedding(normalized);
         }
-
-        // Fallback
-        meterRegistry.counter("nexo.embeddings.fallback").increment();
-        return hashEmbedding(normalized);
+        return embedTimer.record(() -> {
+            try {
+                return predict(normalized);
+            } catch (Exception e) {
+                meterRegistry.counter("nexo.embeddings.errors").increment();
+                throw new IllegalStateException("Embedding failed", e);
+            }
+        });
     }
 
-    private float[] realEmbed(String text) {
-        try {
+    /** Predictors are not thread-safe; creating one per call is cheap compared to inference. */
+    private float[] predict(String text) throws Exception {
+        try (Predictor<String, float[]> predictor = model.newPredictor()) {
             return predictor.predict(text);
-        } catch (Exception e) {
-            log.error("Embedding prediction failed for text of length {}: {}",
-                    text.length(), e.getMessage());
-            meterRegistry.counter("nexo.embeddings.errors").increment();
-            throw new RuntimeException("Embedding failed", e);
         }
     }
 
     public float[] embedObject(JsonNode properties) {
-        return embed(buildObjectText(properties));
+        return embed(objectText(properties));
     }
 
-    private String buildObjectText(JsonNode properties) {
+    /** The text of an object that is embedded: its string and number properties. */
+    static String objectText(JsonNode properties) {
         if (properties == null) return "";
         StringBuilder sb = new StringBuilder();
-        properties.fields().forEachRemaining(entry -> {
-            if (entry.getValue().isTextual() || entry.getValue().isNumber()) {
-                sb.append(entry.getKey()).append(": ").append(entry.getValue().asText()).append(". ");
+        properties.properties().forEach(entry -> {
+            JsonNode value = entry.getValue();
+            if (value.isString() || value.isNumber()) {
+                sb.append(entry.getKey()).append(": ").append(value.asString()).append(". ");
             }
         });
         return sb.toString().strip();
     }
 
-    /**
-     * Deterministic hash-based pseudo-embedding. Last-resort fallback.
-     * Produces normalized vectors but has NO semantic meaning — similarity scores
-     * will be near-zero for any pair of texts.
-     */
-    private float[] hashEmbedding(String text) {
+    /** Deterministic vector without semantic meaning, used only when no model is available. */
+    private static float[] hashEmbedding(String text) {
         float[] embedding = new float[EMBEDDING_DIMENSION];
         String[] words = text.toLowerCase().split("\\s+");
         for (int w = 0; w < words.length; w++) {
             int hash = words[w].hashCode();
             for (int i = 0; i < 8; i++) {
-                int idx = Math.abs((hash + i * 31 + w * 7) % EMBEDDING_DIMENSION);
-                embedding[idx] += 1.0f / Math.max(1, words.length);
+                int idx = Math.floorMod(hash + i * 31 + w * 7, EMBEDDING_DIMENSION);
+                embedding[idx] += 1.0f / words.length;
             }
         }
-        float norm = 0;
+        double norm = 0;
         for (float v : embedding) norm += v * v;
-        norm = (float) Math.sqrt(norm);
-        if (norm > 0) {
-            for (int i = 0; i < embedding.length; i++) embedding[i] /= norm;
-        }
+        norm = Math.sqrt(norm);
+        for (int i = 0; i < embedding.length; i++) embedding[i] /= (float) norm;
         return embedding;
     }
 
-    private String normalize(String text) {
+    private static String normalize(String text) {
         String trimmed = text.replaceAll("\\s+", " ").strip();
         return trimmed.substring(0, Math.min(trimmed.length(), 2000));
     }
 
     @PreDestroy
     public void shutdown() {
-        if (predictor != null) {
-            try { predictor.close(); } catch (Exception ignored) {}
-        }
+        closeModel();
+    }
+
+    private void closeModel() {
         if (model != null) {
-            try { model.close(); } catch (Exception ignored) {}
+            model.close();
+            model = null;
         }
     }
 }

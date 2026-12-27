@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.service.action;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.nexoai.ontology.core.domain.action.ActionType;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import lombok.RequiredArgsConstructor;
@@ -35,7 +35,7 @@ public class N8nSideEffect implements SideEffect {
             return;
         }
 
-        String webhookUrl = config.get("webhookUrl").asText();
+        String webhookUrl = config.get("webhookUrl").asString("");
         String objectId = object != null ? object.getId().toString() : "";
 
         Map<String, Object> payload = Map.of(

@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.agent;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.AgentSessionEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaAgentAuditLogRepository;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaAgentSessionRepository;

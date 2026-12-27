@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.service.action;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.ActionTypeEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaActionTypeRepository;
 import com.nexoai.ontology.core.domain.action.*;
@@ -134,9 +134,9 @@ public class ActionEngine {
         List<ValidationRule> rules = new ArrayList<>();
         for (JsonNode node : rulesNode) {
             rules.add(ValidationRule.builder()
-                    .property(node.path("property").asText())
-                    .rule(node.path("rule").asText())
-                    .errorMessage(node.path("errorMessage").asText())
+                    .property(node.path("property").asString(""))
+                    .rule(node.path("rule").asString(""))
+                    .errorMessage(node.path("errorMessage").asString(""))
                     .build());
         }
         return rules;

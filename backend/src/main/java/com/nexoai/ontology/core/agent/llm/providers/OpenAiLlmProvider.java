@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.agent.llm.providers;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.agent.llm.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -132,24 +132,24 @@ public class OpenAiLlmProvider implements LlmProvider {
 
             JsonNode message = choices.get(0).get("message");
             String content = message.has("content") && !message.get("content").isNull()
-                    ? message.get("content").asText() : "";
+                    ? message.get("content").asString() : "";
 
             List<LlmResponse.LlmToolCall> toolCalls = new ArrayList<>();
             if (message.has("tool_calls") && message.get("tool_calls").isArray()) {
                 for (JsonNode tc : message.get("tool_calls")) {
                     JsonNode fn = tc.get("function");
                     Map<String, Object> args = objectMapper.readValue(
-                            fn.get("arguments").asText(), Map.class);
+                            fn.get("arguments").asString(), Map.class);
                     toolCalls.add(new LlmResponse.LlmToolCall(
-                            tc.get("id").asText(),
-                            fn.get("name").asText(),
+                            tc.get("id").asString(),
+                            fn.get("name").asString(),
                             args
                     ));
                 }
             }
 
             String stopReason = choices.get(0).has("finish_reason")
-                    ? choices.get(0).get("finish_reason").asText() : "stop";
+                    ? choices.get(0).get("finish_reason").asString() : "stop";
             int inputTokens = root.has("usage") ? root.get("usage").get("prompt_tokens").asInt(0) : 0;
             int outputTokens = root.has("usage") ? root.get("usage").get("completion_tokens").asInt(0) : 0;
 

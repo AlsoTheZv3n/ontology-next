@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.workflow;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * Strategy interface for one workflow step type. Each implementation declares the

@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.domain.object;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.*;
 import java.time.Instant;
 import java.util.UUID;

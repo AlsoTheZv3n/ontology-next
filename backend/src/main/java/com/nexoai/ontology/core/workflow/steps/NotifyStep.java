@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.notification.NotificationChannel;
 import com.nexoai.ontology.core.notification.NotificationDispatcher;
 import com.nexoai.ontology.core.tenant.TenantContext;
@@ -48,7 +48,7 @@ public class NotifyStep implements WorkflowStepExecutor {
             return StepResult.fail("missing channels[]");
         }
         List<String> channels = new ArrayList<>(channelsNode.size());
-        channelsNode.forEach(n -> channels.add(n.asText()));
+        channelsNode.forEach(n -> channels.add(n.asString("")));
 
         UUID tenantId = TenantContext.getTenantIdOrNull();
         if (tenantId == null) {
@@ -59,9 +59,9 @@ public class NotifyStep implements WorkflowStepExecutor {
                 UUID.randomUUID(),
                 tenantId,
                 "workflow",
-                cfg.path("recipient").asText(""),
-                cfg.path("title").asText(""),
-                cfg.path("body").asText(""),
+                cfg.path("recipient").asString(""),
+                cfg.path("title").asString(""),
+                cfg.path("body").asString(""),
                 ctx.root());
 
         var outcomes = dispatcher.dispatch(req, channels, cfg.path("config"));

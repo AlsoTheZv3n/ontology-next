@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.notification.NotificationChannel;
 import com.nexoai.ontology.core.notification.NotificationDispatcher;
 import com.nexoai.ontology.core.domain.action.ActionResult;

@@ -1,7 +1,6 @@
 package com.nexoai.ontology.core.export;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -69,7 +68,7 @@ public class TenantExportService {
             Files.createDirectories(exportDir);
             File exportFile = exportDir.resolve(jobId + ".json").toFile();
 
-            ObjectMapper writer = objectMapper.copy().enable(SerializationFeature.INDENT_OUTPUT);
+            var writer = objectMapper.writerWithDefaultPrettyPrinter();
             writer.writeValue(exportFile, exportData);
 
             long fileSize = exportFile.length();

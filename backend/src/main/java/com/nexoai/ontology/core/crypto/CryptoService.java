@@ -1,6 +1,7 @@
 package com.nexoai.ontology.core.crypto;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -49,6 +50,7 @@ public class CryptoService {
     private final SecretKey activeKey;
     private final List<SecretKey> legacyKeys;
 
+    @Autowired
     public CryptoService(@Value("${nexo.encryption.key:}") String activeBase64,
                           @Value("${nexo.encryption.key.legacy:}") String legacyCsv) {
         this.activeKey = parseKey(activeBase64, "nexo.encryption.key");

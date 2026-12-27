@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.lineage;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.BatchPreparedStatementSetter;
@@ -57,7 +57,7 @@ public class LineageService {
         if (objectId == null || newProps == null) return 0;
 
         List<Change> changes = new ArrayList<>();
-        Iterator<Map.Entry<String, JsonNode>> it = newProps.fields();
+        Iterator<Map.Entry<String, JsonNode>> it = newProps.properties().iterator();
         while (it.hasNext()) {
             var e = it.next();
             JsonNode oldV = oldProps == null ? null : oldProps.get(e.getKey());
@@ -95,7 +95,7 @@ public class LineageService {
 
     private static String jsonText(JsonNode n) {
         if (n == null || n.isNull()) return null;
-        return n.isValueNode() ? n.asText() : n.toString();
+        return n.isValueNode() ? n.asString() : n.toString();
     }
 
     private record Change(String property, String oldValue, String newValue) {}

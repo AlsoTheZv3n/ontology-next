@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.connector;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.crypto.CryptoService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -127,12 +127,12 @@ public class OAuth2ConnectorService {
                 + "&client_secret=" + enc(clientSecret);
 
         JsonNode tokenResponse = postForm(String.valueOf(client.get("token_url")), form);
-        String accessToken = tokenResponse.path("access_token").asText("");
+        String accessToken = tokenResponse.path("access_token").asString("");
         if (accessToken.isEmpty()) {
             throw new IllegalStateException(
                     "token endpoint returned no access_token: " + tokenResponse);
         }
-        String refreshToken = tokenResponse.path("refresh_token").asText(null);
+        String refreshToken = tokenResponse.path("refresh_token").asString(null);
         long expiresIn = tokenResponse.path("expires_in").asLong(3600);
         Instant expiresAt = Instant.now().plusSeconds(expiresIn);
 
@@ -140,7 +140,7 @@ public class OAuth2ConnectorService {
         config.put("access_token_enc", crypto.encrypt(accessToken));
         if (refreshToken != null) config.put("refresh_token_enc", crypto.encrypt(refreshToken));
         config.put("expires_at", expiresAt.toString());
-        String scope = tokenResponse.path("scope").asText("");
+        String scope = tokenResponse.path("scope").asString("");
         config.put("scope", scope);
 
         UUID dsId = UUID.randomUUID();

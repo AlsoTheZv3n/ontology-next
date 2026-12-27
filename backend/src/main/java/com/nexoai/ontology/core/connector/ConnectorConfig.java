@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.connector;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.*;
 import java.util.Map;
 import java.util.UUID;
@@ -17,7 +17,7 @@ public class ConnectorConfig {
 
     public String get(String key) {
         JsonNode node = rawConfig.get(key);
-        return node != null ? node.asText() : null;
+        return node != null ? node.asString(null) : null;
     }
 
     public String getOrDefault(String key, String defaultValue) {

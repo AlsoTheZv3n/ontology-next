@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.workflow.WorkflowContext;
 import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
 import lombok.extern.slf4j.Slf4j;
@@ -44,10 +44,6 @@ public class WebhookStep implements WorkflowStepExecutor {
     private final ObjectMapper mapper;
     private final HttpClient httpClient;
 
-    public WebhookStep(ObjectMapper mapper) {
-        this(mapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-    }
-
     public WebhookStep(ObjectMapper mapper, HttpClient httpClient) {
         this.mapper = mapper;
         this.httpClient = httpClient;
@@ -57,10 +53,10 @@ public class WebhookStep implements WorkflowStepExecutor {
 
     @Override
     public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        String url = cfg.path("url").asText("");
+        String url = cfg.path("url").asString("");
         if (url.isBlank()) return StepResult.fail("missing url");
 
-        String method = cfg.path("method").asText("POST").toUpperCase();
+        String method = cfg.path("method").asString("POST").toUpperCase();
         long timeoutSec = Math.min(cfg.path("timeoutSeconds").asLong(10), MAX_TIMEOUT_SECONDS);
 
         JsonNode payload = cfg.has("body") && !cfg.path("body").isMissingNode()
@@ -76,10 +72,10 @@ public class WebhookStep implements WorkflowStepExecutor {
 
             JsonNode headers = cfg.path("headers");
             if (headers.isObject()) {
-                Iterator<Map.Entry<String, JsonNode>> it = headers.fields();
+                Iterator<Map.Entry<String, JsonNode>> it = headers.properties().iterator();
                 while (it.hasNext()) {
                     var e = it.next();
-                    b.header(e.getKey(), e.getValue().asText());
+                    b.header(e.getKey(), e.getValue().asString(""));
                 }
             }
 

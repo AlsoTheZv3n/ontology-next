@@ -1,16 +1,14 @@
 package com.nexoai.ontology.core.service.action;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.nexoai.ontology.core.domain.action.ActionType;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.retry.annotation.Backoff;
-import org.springframework.retry.annotation.Retryable;
+import org.springframework.resilience.annotation.Retryable;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.reactive.function.client.WebClientResponseException;
 
 import java.time.Instant;
 import java.util.Map;
@@ -29,11 +27,7 @@ public class WebhookSideEffect implements SideEffect {
 
     @Override
     @Async
-    @Retryable(
-            retryFor = {WebClientResponseException.class, RuntimeException.class},
-            maxAttempts = 3,
-            backoff = @Backoff(delay = 1000, multiplier = 2.0)
-    )
+    @Retryable(maxRetries = 2, delay = 1000, multiplier = 2.0)
     public void triggerAsync(ActionType actionType, OntologyObject object, JsonNode newState) {
         JsonNode config = actionType.getSideEffectConfig("WEBHOOK");
         if (config == null || !config.has("url")) {
@@ -41,7 +35,7 @@ public class WebhookSideEffect implements SideEffect {
             return;
         }
 
-        String url = config.get("url").asText();
+        String url = config.get("url").asString("");
         log.info("Triggering webhook for action {} to {}", actionType.getApiName(), url);
 
         webClientBuilder.build()

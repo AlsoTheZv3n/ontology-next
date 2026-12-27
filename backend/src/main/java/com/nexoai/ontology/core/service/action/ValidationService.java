@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.service.action;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.nexoai.ontology.core.domain.action.ValidationResult;
 import com.nexoai.ontology.core.domain.action.ValidationRule;
 import org.springframework.stereotype.Service;
@@ -28,17 +28,17 @@ public class ValidationService {
                 }
             } else if (ruleStr.startsWith("MIN:")) {
                 double min = Double.parseDouble(ruleStr.split(":")[1]);
-                if (value != null && !value.isNull() && value.asDouble() < min) {
+                if (value != null && !value.isNull() && !(value.asDouble(Double.NaN) >= min)) {
                     errors.add(rule.getErrorMessage());
                 }
             } else if (ruleStr.startsWith("MAX:")) {
                 double max = Double.parseDouble(ruleStr.split(":")[1]);
-                if (value != null && !value.isNull() && value.asDouble() > max) {
+                if (value != null && !value.isNull() && !(value.asDouble(Double.NaN) <= max)) {
                     errors.add(rule.getErrorMessage());
                 }
             } else if (ruleStr.startsWith("REGEX:")) {
                 String pattern = ruleStr.split(":", 2)[1];
-                if (value != null && !value.isNull() && !value.asText().matches(pattern)) {
+                if (value != null && !value.isNull() && !value.asString("").matches(pattern)) {
                     errors.add(rule.getErrorMessage());
                 }
             }

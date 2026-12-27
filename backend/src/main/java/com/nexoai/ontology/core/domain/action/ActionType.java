@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.domain.action;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import lombok.*;
 import java.time.Instant;
 import java.util.UUID;
@@ -24,7 +24,7 @@ public class ActionType {
     public boolean hasSideEffect(String type) {
         if (sideEffects == null || !sideEffects.isArray()) return false;
         for (JsonNode se : sideEffects) {
-            if (se.has("type") && se.get("type").asText().equals(type)) {
+            if (se.has("type") && se.get("type").asString().equals(type)) {
                 return true;
             }
         }
@@ -34,7 +34,7 @@ public class ActionType {
     public JsonNode getSideEffectConfig(String type) {
         if (sideEffects == null || !sideEffects.isArray()) return null;
         for (JsonNode se : sideEffects) {
-            if (se.has("type") && se.get("type").asText().equals(type)) {
+            if (se.has("type") && se.get("type").asString().equals(type)) {
                 return se.get("config");
             }
         }

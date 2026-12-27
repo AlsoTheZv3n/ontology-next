@@ -1,7 +1,7 @@
 package com.nexoai.ontology.core.agent.llm.providers;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.agent.llm.*;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -107,7 +107,7 @@ public class OllamaLlmProvider implements LlmProvider {
         try {
             JsonNode root = objectMapper.readTree(json);
             JsonNode message = root.get("message");
-            String content = message != null && message.has("content") ? message.get("content").asText() : "";
+            String content = message != null && message.has("content") ? message.get("content").asString() : "";
 
             List<LlmResponse.LlmToolCall> toolCalls = new ArrayList<>();
             if (message != null && message.has("tool_calls") && message.get("tool_calls").isArray()) {
@@ -116,7 +116,7 @@ public class OllamaLlmProvider implements LlmProvider {
                     Map<String, Object> args = objectMapper.convertValue(fn.get("arguments"), Map.class);
                     toolCalls.add(new LlmResponse.LlmToolCall(
                             UUID.randomUUID().toString(),
-                            fn.get("name").asText(),
+                            fn.get("name").asString(),
                             args != null ? args : Map.of()
                     ));
                 }

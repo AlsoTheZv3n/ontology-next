@@ -1,8 +1,8 @@
 package com.nexoai.ontology.core.versioning;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.adapters.out.persistence.entity.ObjectHistoryEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectHistoryRepository;
 import com.nexoai.ontology.core.tenant.TenantContext;
@@ -86,7 +86,7 @@ public class ObjectHistoryService {
         ObjectNode changed = objectMapper.createObjectNode();
 
         // Find added and changed
-        after.fieldNames().forEachRemaining(field -> {
+        after.propertyNames().forEach(field -> {
             if (!before.has(field)) {
                 added.set(field, after.get(field));
             } else if (!before.get(field).equals(after.get(field))) {
@@ -98,7 +98,7 @@ public class ObjectHistoryService {
         });
 
         // Find removed
-        before.fieldNames().forEachRemaining(field -> {
+        before.propertyNames().forEach(field -> {
             if (!after.has(field)) {
                 removed.set(field, before.get(field));
             }

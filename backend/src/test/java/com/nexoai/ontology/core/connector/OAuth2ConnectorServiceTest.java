@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.connector;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.crypto.CryptoService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import com.sun.net.httpserver.HttpServer;

@@ -16,29 +16,8 @@ concurrency:
 
 jobs:
   backend:
-    name: Backend (Java 21 + Postgres + Redis)
+    name: Backend (Java 21)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg16
-        env:
-          POSTGRES_USER: nexo
-          POSTGRES_PASSWORD: nexo
-          POSTGRES_DB: nexo_test
-        ports: [5432:5432]
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-      redis:
-        image: redis:7-alpine
-        ports: [6379:6379]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -49,25 +28,18 @@ jobs:
           distribution: temurin
           cache: maven
 
-      - name: Run unit tests
+      - name: Unit and integration tests
         working-directory: backend
-        run: mvn -B -ntp test
-        env:
-          # Dev-only deterministic key so CryptoService boots in CI.
-          NEXO_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
-
-      - name: Run integration test (Spring context + Testcontainers)
-        working-directory: backend
-        run: mvn -B -ntp test -Dnexo.test.integration=true -Dtest=ApplicationContextIT
-        env:
-          NEXO_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+        run: mvn -B -ntp verify
 
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
-          path: backend/target/surefire-reports
+          name: test-reports
+          path: |
+            backend/target/surefire-reports
+            backend/target/failsafe-reports
           if-no-files-found: ignore
 
   frontend:

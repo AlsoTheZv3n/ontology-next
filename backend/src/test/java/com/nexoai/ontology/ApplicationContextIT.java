@@ -3,13 +3,12 @@ package com.nexoai.ontology;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -18,32 +17,15 @@ import java.util.Base64;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/**
- * Boots the full Spring application context against a real Postgres container.
- *
- * Gated behind a system property because Testcontainers needs a running Docker
- * daemon, which not every CI / local environment has. Run explicitly with:
- *
- *     mvn test -Dnexo.test.integration=true -Dtest=ApplicationContextIT
- *
- * What this catches that unit tests don't:
- *   - every @Service / @Component resolves its constructor args
- *   - all 27 Flyway migrations apply cleanly to a fresh DB
- *   - @Value bindings (NEXO_ENCRYPTION_KEY, JWT_SECRET, ...) all succeed
- *   - the filter chain (JwtAuthFilter + TenantInterceptor + RateLimitFilter)
- *     actually wires up without circular dependencies
- *
- * If this test is green, ~80% of "doesn't boot in prod" risks are gone.
- */
+/** Boots the full application against a real Postgres and checks beans and migrations. */
 @Testcontainers
 @SpringBootTest
 @ActiveProfiles("test")
-@EnabledIfSystemProperty(named = "nexo.test.integration", matches = "true")
 class ApplicationContextIT {
 
     @SuppressWarnings("resource")  // Testcontainers manages lifecycle
     @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
+    static PostgreSQLContainer postgres = new PostgreSQLContainer(
             DockerImageName.parse("pgvector/pgvector:pg16")
                     .asCompatibleSubstituteFor("postgres"))
             .withDatabaseName("nexo_test")
@@ -59,7 +41,8 @@ class ApplicationContextIT {
         registry.add("nexo.cdc.enabled", () -> "false");
         registry.add("nexo.encryption.key",
                 () -> Base64.getEncoder().encodeToString(new byte[32]));
-        registry.add("nexo.llm.provider", () -> "fallback");
+        registry.add("nexo.llm.provider", () -> "none");
+        registry.add("nexo.ml.fail-fast", () -> "false");
         // Disable auth for this smoke test — the point is context load, not security rules.
         registry.add("nexo.security.auth-enforced", () -> "false");
     }
@@ -81,8 +64,8 @@ class ApplicationContextIT {
     @Test
     void all_flyway_migrations_applied_successfully() {
         MigrationInfo[] applied = flyway.info().applied();
-        // V1..V27 at time of writing — update the lower bound if migrations grow.
-        assertThat(applied).hasSizeGreaterThanOrEqualTo(27);
+        assertThat(applied).isNotEmpty();
+        assertThat(flyway.info().pending()).isEmpty();
         for (MigrationInfo m : applied) {
             assertThat(m.getState().isApplied())
                     .as("migration %s state %s", m.getVersion(), m.getState())
