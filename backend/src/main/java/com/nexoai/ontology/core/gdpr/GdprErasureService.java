@@ -162,6 +162,7 @@ public class GdprErasureService {
         }
         jdbc.update("UPDATE property_lineage SET old_value = NULL, new_value = NULL WHERE object_id = ? AND property_name = ANY(?)",
                 row.id(), result.fields().toArray(String[]::new));
+        jdbc.update("UPDATE observations SET reference = NULL WHERE object_id = ? AND reference IS NOT NULL", row.id());
         jdbc.update("UPDATE resolution_decisions SET features = '{}', merge_data = NULL WHERE candidate_a_id = ? OR candidate_b_id = ?",
                 row.id(), row.id());
         return new AffectedObject(row.id(), type.name(), result.fields());

@@ -132,6 +132,9 @@ public class ConnectorService {
     public void delete(UUID id) {
         DataSource source = store.getForUpdate(id);
         requireIdle(source);
+        if (store.hasValues(id)) {   // nobody could tell any more where they come from
+            throw new OntologyException(ErrorCode.CONFLICT, "There are values over time from this source. Remove its data first.");
+        }
         moveFile(source, null);
         store.delete(id);
         audit.record("CONFIG", "DATA_SOURCE_DELETED", "data_source", id, Map.of("name", source.apiName()));

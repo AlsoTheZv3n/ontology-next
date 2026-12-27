@@ -14,5 +14,5 @@ public record Transfer(UUID id, Kind kind, Status status, List<Part> parts, Map<
     public enum Status { PENDING, RUNNING, COMPLETED, FAILED }
 
     /** What an export can contain besides the schema. */
-    public enum Part { OBJECTS, LINKS, HISTORY, LINEAGE, COMMENTS, ACTIONS }
+    public enum Part { OBJECTS, LINKS, OBSERVATIONS, HISTORY, LINEAGE, COMMENTS, ACTIONS }
 }

@@ -34,4 +34,29 @@ Links: `is_officer_of` (with `role`, `since`, `until`), `filed`, `headquartered_
 | `MacroIndicator.seriesId`, `name`, `unitName`, `seasonalAdjustment` | | | `id`, `title`, `units`, `seasonal_adjustment` |
 | `MacroIndicator.frequency` | | | `frequency_short` |
 
+## Values over time
+
+Installed as [metrics](../observations.md). The tags are those of the US GAAP taxonomy in the company facts of EDGAR; if a
+company uses another one of the list, the first that has a value counts.
+
+| Metric | SEC EDGAR (`companyfacts`) | Finnhub | FRED |
+|---|---|---|---|
+| `revenue` | `RevenueFromContractWithCustomerExcludingAssessedTax`, `Revenues`, `SalesRevenueNet` | | |
+| `gross_profit` | `GrossProfit` | | |
+| `operating_income` | `OperatingIncomeLoss` | | |
+| `net_income` | `NetIncomeLoss` | | |
+| `eps_diluted` | `EarningsPerShareDiluted` | | |
+| `dividend_per_share` | `CommonStockDividendsPerShareDeclared` | | |
+| `operating_cash_flow` | `NetCashProvidedByUsedInOperatingActivities` | | |
+| `capital_expenditure` | `PaymentsToAcquirePropertyPlantAndEquipment` | | |
+| `total_assets` | `Assets` | | |
+| `total_liabilities` | `Liabilities` | | |
+| `stockholders_equity` | `StockholdersEquity` | | |
+| `long_term_debt` | `LongTermDebtNoncurrent`, `LongTermDebt` | | |
+| `cash` | `CashAndCashEquivalentsAtCarryingValue` | | |
+| `shares_outstanding` | `dei:EntityCommonStockSharesOutstanding` | `profile2.shareOutstanding`, in millions | |
+| `close_price` | | `quote.c` | |
+| `market_cap` | | `profile2.marketCapitalization`, in millions | |
+| `indicator_value` | | | `observations.value` |
+
 Where two sources have a value, the one with the lower `priority` number wins, see [duplicates](../duplicates.md).

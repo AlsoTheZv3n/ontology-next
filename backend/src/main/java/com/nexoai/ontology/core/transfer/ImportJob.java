@@ -1,5 +1,9 @@
 package com.nexoai.ontology.core.transfer;
 
+import com.nexoai.ontology.core.connector.ConnectorService;
+import com.nexoai.ontology.core.connector.ConnectorType;
+import com.nexoai.ontology.core.connector.DataSource;
+import com.nexoai.ontology.core.connector.DataSourceStore;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.files.FileStorage;
@@ -10,6 +14,7 @@ import com.nexoai.ontology.core.object.LinkService;
 import com.nexoai.ontology.core.object.LinkService.ExternalRef;
 import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.object.ObjectWriter.SourceRecord;
+import com.nexoai.ontology.core.observation.ObservationService;
 import com.nexoai.ontology.core.schema.SchemaBundle;
 import com.nexoai.ontology.core.schema.SchemaBundleService;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
@@ -25,16 +30,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Reads an export: schema, objects and links. Objects get new ids; the old ones stay known as external ids,
+ * Reads an export: schema, objects, links and values over time. Objects get new ids; the old ones stay known as external ids,
  * so importing a file twice changes nothing. History, lineage, comments and actions describe what happened
  * elsewhere and are not taken over.
  */
@@ -54,6 +61,9 @@ class ImportJob implements JobHandler {
     private final SchemaCatalog schema;
     private final ObjectWriter writer;
     private final LinkService links;
+    private final ObservationService observations;
+    private final ConnectorService connectors;
+    private final DataSourceStore sources;
     private final ObjectMapper mapper;
 
     @Override
@@ -85,6 +95,7 @@ class ImportJob implements JobHandler {
                     case "schema.json" -> progress.put("schema", bundles.install(mapper.readValue(limited.readNBytes(MAX_LINE), SchemaBundle.class)).created().size());
                     case "objects.jsonl" -> objects(limited, id, progress);
                     case "links.jsonl" -> links(limited, id, progress);
+                    case "observations.jsonl" -> observations(limited, id, progress);
                     default -> { }
                 }
                 store.progress(id, progress);
@@ -143,6 +154,47 @@ class ImportJob implements JobHandler {
         progress.merge("links", connected, Integer::sum);
         if (connected < batch.size()) progress.merge("rejectedLinks", batch.size() - connected, Integer::sum);
         batch.clear();
+    }
+
+    private record Origin(String source, String objectType) {}
+
+    private void observations(InputStream in, UUID id, Map<String, Integer> progress) throws IOException {
+        Map<Origin, List<ObservationService.Item>> batches = new LinkedHashMap<>();
+        lines(in, line -> {
+            Origin origin = new Origin(line.path("dataSource").asString(null), line.path("objectType").asString(""));
+            var batch = batches.computeIfAbsent(origin, o -> new ArrayList<>());
+            batch.add(new ObservationService.Item(null, origin.objectType(), line.path("objectId").asString(""), null, line.path("metric").asString(null),
+                    line.path("start").asString(null), line.path("end").asString(null), line.path("value").isNumber() ? line.path("value").decimalValue() : null,
+                    line.path("unit").asString(null), line.path("currency").asString(null), line.path("reference").asString(null), line.path("knownFrom").asString(null)));
+            if (batch.size() >= BATCH) {
+                store(origin, batch, progress);
+                store.progress(id, progress);
+            }
+        });
+        batches.forEach((origin, batch) -> store(origin, batch, progress));
+    }
+
+    private void store(Origin origin, List<ObservationService.Item> batch, Map<String, Integer> progress) {
+        if (batch.isEmpty()) return;
+        // Objects are known by the ids of the export, not by those at the source of the value
+        Set<ExternalRef> refs = new HashSet<>();
+        batch.forEach(i -> refs.add(new ExternalRef(null, i.externalId())));
+        Map<ExternalRef, UUID> ids = links.find(schema.type(origin.objectType()).id(), refs);
+        List<ObservationService.Item> items = batch.stream().filter(i -> ids.containsKey(new ExternalRef(null, i.externalId())))
+                .map(i -> new ObservationService.Item(ids.get(new ExternalRef(null, i.externalId())), null, null, null, i.metric(), i.start(), i.end(), i.value(),
+                        i.unit(), i.currency(), i.reference(), i.publishedAt())).toList();
+        ObservationService.Totals totals = new ObservationService.Totals();
+        observations.write(origin.source() == null ? null : source(origin.source()), null, items, 0, totals);
+        int rejected = batch.size() - items.size() + totals.rejected;
+        progress.merge("observations", batch.size() - rejected, Integer::sum);
+        if (rejected > 0) progress.merge("rejectedObservations", rejected, Integer::sum);
+        batch.clear();
+    }
+
+    /** Values of different sources stay apart. A source that does not exist here is created without a connection to it. */
+    private DataSource source(String name) {
+        return sources.byName(name).orElseGet(() -> connectors.create(name, ConnectorType.PUSH, null,
+                new ConnectorService.Settings(name, null, null, null, null, null, false, null, true)));
     }
 
     private void lines(InputStream in, Consumer<JsonNode> consumer) throws IOException {

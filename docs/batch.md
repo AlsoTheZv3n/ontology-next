@@ -49,7 +49,7 @@ Items that do not fit are reported, up to 1000 of them; the others are written.
 
 A JSON request takes up to 1000 items. For more, send one item per line as `application/x-ndjson`, with `source`, `run` and
 `replaceLinks` in the query; the limit is `MAX_UPLOAD_SIZE`. Items are written in portions of 500 while the rest arrives.
-10 000 objects with 8000 links took 18 seconds on a development machine, with the search for duplicates running at the same time.
+For values over time, see [observations](observations.md). 10 000 objects with 8000 links took 18 seconds on a development machine, with the search for duplicates running at the same time.
 
 ## Runs
 

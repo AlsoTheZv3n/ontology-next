@@ -52,6 +52,13 @@ class ExportJob implements JobHandler {
                 SELECT jsonb_build_object('type', t.api_name, 'sourceId', l.source_id, 'targetId', l.target_id, 'properties', l.properties, 'createdAt', l.created_at)
                   FROM object_links l JOIN link_types t ON t.id = l.link_type_id ORDER BY l.created_at, l.id
                 """);
+        QUERIES.put(Part.OBSERVATIONS, """
+                SELECT jsonb_strip_nulls(jsonb_build_object('objectId', v.object_id, 'objectType', t.api_name, 'metric', m.api_name, 'start', v.starts_at, 'end', v.ends_at, 'value', v.value,
+                       'unit', v.unit, 'currency', v.currency, 'reference', v.reference, 'dataSource', d.api_name, 'knownFrom', v.known_from,
+                       'supersededAt', v.superseded_at, 'fetchedAt', v.fetched_at))
+                  FROM observations v JOIN ontology_objects o ON o.id = v.object_id AND o.deleted_at IS NULL
+                  JOIN object_types t ON t.id = o.object_type_id JOIN metrics m ON m.id = v.metric_id LEFT JOIN data_source_definitions d ON d.id = v.data_source_id
+                """);
         QUERIES.put(Part.HISTORY, """
                 SELECT jsonb_build_object('objectId', h.object_id, 'version', h.object_version, 'operation', h.operation, 'properties', h.properties,
                        'from', h.valid_from, 'to', h.valid_to, 'source', h.change_source, 'changedBy', h.changed_by)

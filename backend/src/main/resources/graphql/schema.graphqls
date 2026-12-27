@@ -20,6 +20,8 @@ type Query {
     getObjectType(apiName: String!): ObjectTypeSchema
     getAllObjectTypes: [ObjectTypeSchema!]!
     getLinkTypes(sourceObjectType: String): [LinkTypeSchema!]!
+    "What can be measured over time, for objects of one type or of all."
+    getMetrics(objectType: String): [MetricSchema!]!
     getSchemaVersions(objectTypeApiName: String!): [SchemaVersion!]!
 
     # History

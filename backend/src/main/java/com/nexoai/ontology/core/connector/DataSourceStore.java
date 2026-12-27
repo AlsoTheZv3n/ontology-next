@@ -4,6 +4,7 @@ import com.nexoai.ontology.core.crypto.SecretHolder;
 import com.nexoai.ontology.core.crypto.SecretFields;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.json.StorableJson;
+import com.nexoai.ontology.core.observation.ObservationStore;
 import com.nexoai.ontology.core.schema.Violation;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -81,6 +82,10 @@ public class DataSourceStore implements SecretHolder {
                 s.active(), time(s.nextRunAt()), s.cursor(), s.id());
     }
 
+    boolean hasValues(UUID id) {
+        return jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM observations WHERE data_source_id = ?)", Boolean.class, id);
+    }
+
     void delete(UUID id) {
         jdbc.update("DELETE FROM data_source_definitions WHERE id = ?", id);
     }
@@ -138,6 +143,13 @@ public class DataSourceStore implements SecretHolder {
                 UPDATE sync_runs SET records_read = records_read + ?, created = created + ?, updated = updated + ?, unchanged = unchanged + ?,
                        deleted = deleted + ?, rejected = rejected + ? WHERE id = ?
                 """, read, t.created, t.updated, t.unchanged, t.deleted, t.rejected, run);
+    }
+
+    public void addValuesToRun(UUID run, int read, ObservationStore.Written written, int rejected) {
+        jdbc.update("""
+                UPDATE sync_runs SET records_read = records_read + ?, created = created + ?, updated = updated + ?, unchanged = unchanged + ?,
+                       rejected = rejected + ? WHERE id = ?
+                """, read, written.created(), written.restated(), written.unchanged(), rejected, run);
     }
 
     void addDeleted(UUID run, int count) {

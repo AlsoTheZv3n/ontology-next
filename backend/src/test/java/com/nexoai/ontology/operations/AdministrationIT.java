@@ -23,7 +23,8 @@ class AdministrationIT extends IntegrationTest {
             String path = "/api/v1/templates/" + template.path("id").asString();
             assertThat(template.path("installedVersion").isNull() || !template.has("installedVersion")).isTrue();
             JsonNode installed = api.post(path + "/install", null).expect(200).json();
-            assertThat(installed.path("created").size()).as(installed.toString()).isEqualTo(template.path("objectTypes").asInt() + template.path("linkTypes").asInt());
+            assertThat(installed.path("created").size()).as(installed.toString()).isEqualTo(template.path("objectTypes").asInt() + template.path("linkTypes").asInt()
+                    + template.path("metrics").asInt());
             assertThat(api.post(path + "/install", null).expect(200).json().path("created").size()).isZero();
             api.get("/api/v1/templates").json().forEach(t -> assertThat(t.path("installedVersion").asInt()).isEqualTo(t.path("id").equals(template.path("id")) ? t.path("version").asInt() : 0));
             // What the agent reads

@@ -7,6 +7,8 @@ type OntologyObject {
     linkedObjects(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [OntologyObject!]!
     "The links themselves, with their properties and the object at the other end."
     links(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [LinkedObject!]!
+    "Values of a metric in the order of time, at most the last 10000."
+    observations(metric: String!, range: ObservationRange): [Observation!]!
     createdAt: DateTime!
     updatedAt: DateTime
 }
@@ -180,4 +182,62 @@ type ObjectDiff {
     added: JSON!
     removed: JSON!
     changed: JSON!
+}
+
+type MetricSchema {
+    apiName: String!
+    displayName: String!
+    description: String
+    "What the values count. For money what they refer to, such as: per share."
+    unit: String
+    "The values are amounts of money and name their currency."
+    monetary: Boolean!
+    frequency: Frequency
+    "The only type of objects that has it. Null for any."
+    objectType: String
+    "NONE, IDENTIFYING or CLINICAL"
+    sensitivity: String!
+}
+
+enum Frequency {
+    DAILY
+    WEEKLY
+    MONTHLY
+    QUARTERLY
+    YEARLY
+}
+
+"All conditions have to match. Dates stand for their beginning in UTC."
+input ObservationRange {
+    "Periods that end on this day or later."
+    from: String
+    to: String
+    "Only the last ones."
+    latest: Int
+    frequency: Frequency
+    "Name of a data source. Without it, each period has the value of the best source."
+    source: String
+    "What was known on this day, before later corrections."
+    knownAt: String
+    "Every value a period ever had, from all sources."
+    history: Boolean = false
+}
+
+type Observation {
+    "Null for a value at a moment."
+    start: DateTime
+    end: DateTime!
+    value: JSON!
+    unit: String
+    currency: String
+    "Null for periods of an unusual length."
+    frequency: Frequency
+    "Name of the data source. Null if it was entered here."
+    source: String
+    "Where the value stands at the source."
+    reference: String
+    knownFrom: DateTime!
+    "When another value for the same period took its place."
+    supersededAt: DateTime
+    fetchedAt: DateTime!
 }

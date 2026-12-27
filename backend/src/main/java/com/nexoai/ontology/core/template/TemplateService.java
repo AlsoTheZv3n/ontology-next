@@ -25,7 +25,7 @@ public class TemplateService {
 
     /** @param installedVersion null if the template is not installed */
     public record Overview(String id, int version, String name, String description, String category, String icon, int objectTypes, int linkTypes,
-                           Integer installedVersion) {}
+                           int metrics, Integer installedVersion) {}
 
     /** @param created names of types, properties and link types; empty if everything was there */
     public record Installation(String id, int version, List<String> created) {}
@@ -55,7 +55,7 @@ public class TemplateService {
             installed.put(rs.getString(1), rs.getInt(2));
         });
         return templates.values().stream().map(t -> new Overview(t.id(), t.version(), t.name(), t.description(), t.category(), t.icon(),
-                t.schema().objectTypes().size(), t.schema().linkTypes().size(), installed.get(t.id()))).toList();
+                t.schema().objectTypes().size(), t.schema().linkTypes().size(), t.schema().metrics().size(), installed.get(t.id()))).toList();
     }
 
     public Template get(String id) {

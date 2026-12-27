@@ -92,15 +92,21 @@ class OperationsIT extends IntegrationTest {
         w.link("knows", c1, c2);
         w.link("knows", c2, c1);
         a.api().patch("/api/v1/objects/" + c2, Map.of("revenue", 5)).expect(200);
+        a.api().post("/api/v1/metrics", Map.of("apiName", "price", "displayName", "Price", "monetary", true)).expect(201);
+        a.api().post("/api/v1/connectors", Map.of("apiName", "exchange", "connectorType", "PUSH")).expect(201);
+        for (String value : List.of("10.50", "10.75")) {
+            a.api().post("/api/v1/observations/batch", Map.of("source", "exchange", "items", List.of(Map.of("objectId", c1, "metric", "price", "end", "2025-01-31", "value",
+                    new java.math.BigDecimal(value), "currency", "CHF")))).expect(200);
+        }
         a.api().post("/api/v1/objects/" + c1 + "/comments", Map.of("content", "hello")).expect(201);
 
         JsonNode export = finished(a, a.api().post("/api/v1/data/exports", null).expect(202).json());
-        assertThat(export.path("progress")).isEqualTo(mapper.readTree("{\"objects\":5,\"links\":5,\"history\":8,\"lineage\":14,\"comments\":1,\"actions\":0}"));
+        assertThat(export.path("progress")).isEqualTo(mapper.readTree("{\"objects\":5,\"links\":5,\"observations\":2,\"history\":8,\"lineage\":14,\"comments\":1,\"actions\":0}"));
         JsonNode link = a.api().post("/api/v1/data/transfers/" + export.path("id").asString() + "/download-link", null).expect(200).json();
         String url = a.api().baseUrl() + link.path("url").asString();
         byte[] zip = download(url, 200);
         Map<String, String> files = unzip(zip);
-        assertThat(files.keySet()).containsExactlyInAnyOrder("manifest.json", "schema.json", "objects.jsonl", "links.jsonl", "history.jsonl", "lineage.jsonl", "comments.jsonl", "actions.jsonl");
+        assertThat(files.keySet()).containsExactlyInAnyOrder("manifest.json", "schema.json", "objects.jsonl", "links.jsonl", "observations.jsonl", "history.jsonl", "lineage.jsonl", "comments.jsonl", "actions.jsonl");
         assertThat(files.get("objects.jsonl")).doesNotContain("Deleted").contains("1234567890123456789");
         download(url.substring(0, url.length() - 1) + (url.endsWith("0") ? "1" : "0"), 404);
         download(url.replace(a.id().toString(), b.id().toString()), 404);
@@ -110,7 +116,7 @@ class OperationsIT extends IntegrationTest {
         String file = b.api().upload("/api/v1/files", "export.zip", zip).expect(201).json().path("id").asString();
         JsonNode imported = finished(b, b.api().post("/api/v1/data/imports", Map.of("fileId", file)).expect(202).json());
         assertThat(imported.path("status").asString()).as(imported.toString()).isEqualTo("COMPLETED");
-        assertThat(imported.path("progress")).isEqualTo(mapper.readTree("{\"schema\":4,\"objects\":5,\"links\":5}"));
+        assertThat(imported.path("progress")).isEqualTo(mapper.readTree("{\"schema\":5,\"objects\":5,\"links\":5,\"observations\":2}"));
         assertThat(contents(b)).isEqualTo(contents(a));
         long history = historyOf(b);
         JsonNode again = finished(b, b.api().post("/api/v1/data/imports", Map.of("fileId", file)).expect(202).json());
@@ -132,14 +138,17 @@ class OperationsIT extends IntegrationTest {
         return ownerJdbc.queryForObject("SELECT count(*) FROM object_history WHERE tenant_id = ?", Long.class, tenant.id());
     }
 
-    /** Objects and links without the ids, which differ between tenants. */
+    /** Objects, links and values over time without the ids, which differ between tenants. */
     private String contents(TestTenant tenant) {
         return ownerJdbc.queryForObject("""
                 SELECT string_agg(line, E'\\n' ORDER BY line) FROM (
                     SELECT t.api_name || o.properties::text AS line FROM ontology_objects o JOIN object_types t ON t.id = o.object_type_id
                      WHERE o.tenant_id = ?1 AND o.deleted_at IS NULL
                     UNION ALL SELECT l.api_name || a.properties::text || b.properties::text FROM object_links k JOIN link_types l ON l.id = k.link_type_id
-                      JOIN ontology_objects a ON a.id = k.source_id JOIN ontology_objects b ON b.id = k.target_id WHERE k.tenant_id = ?1) x
+                      JOIN ontology_objects a ON a.id = k.source_id JOIN ontology_objects b ON b.id = k.target_id WHERE k.tenant_id = ?1
+                    UNION ALL SELECT concat_ws(' ', m.api_name, d.api_name, o.properties->>'name', v.ends_at, v.value, v.currency, v.known_from, v.superseded_at)
+                      FROM observations v JOIN metrics m ON m.id = v.metric_id JOIN ontology_objects o ON o.id = v.object_id JOIN data_source_definitions d ON d.id = v.data_source_id
+                     WHERE v.tenant_id = ?1) x
                 """.replace("?1", "'" + tenant.id() + "'"), String.class);
     }
 

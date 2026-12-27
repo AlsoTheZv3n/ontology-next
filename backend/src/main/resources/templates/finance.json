@@ -341,6 +341,153 @@
         "description": "The economy an indicator describes"
       }
     ],
+    "metrics": [
+      {
+        "apiName": "revenue",
+        "displayName": "Revenue",
+        "description": "Income from ordinary business in the period, before any costs",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "gross_profit",
+        "displayName": "Gross profit",
+        "description": "Revenue minus the cost of what was sold",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "operating_income",
+        "displayName": "Operating income",
+        "description": "Profit from the business before interest and taxes",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "net_income",
+        "displayName": "Net income",
+        "description": "Profit after all costs, interest and taxes; negative for a loss",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "eps_diluted",
+        "displayName": "Diluted earnings per share",
+        "description": "Net income per share, counting shares that options and convertibles could still create",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "dividend_per_share",
+        "displayName": "Dividend per share",
+        "description": "Dividends declared in the period for one share",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "operating_cash_flow",
+        "displayName": "Operating cash flow",
+        "description": "Money that the business brought in during the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "capital_expenditure",
+        "displayName": "Capital expenditure",
+        "description": "Money spent on property, plant and equipment during the period, as a positive number",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "total_assets",
+        "displayName": "Total assets",
+        "description": "Everything the company owns at the end of the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "total_liabilities",
+        "displayName": "Total liabilities",
+        "description": "Everything the company owes at the end of the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "stockholders_equity",
+        "displayName": "Stockholders' equity",
+        "description": "Assets minus liabilities at the end of the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "long_term_debt",
+        "displayName": "Long-term debt",
+        "description": "Loans and bonds that are due after more than a year",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "cash",
+        "displayName": "Cash and cash equivalents",
+        "description": "Money and deposits that are available at once",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "shares_outstanding",
+        "displayName": "Shares outstanding",
+        "description": "Number of shares held by all shareholders",
+        "unit": "shares",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "employees",
+        "displayName": "Employees",
+        "description": "Number of people employed",
+        "unit": "people",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "close_price",
+        "displayName": "Closing price",
+        "description": "Last price of the share on a trading day, not adjusted for dividends",
+        "unit": "per share",
+        "monetary": true,
+        "frequency": "DAILY",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "volume",
+        "displayName": "Trading volume",
+        "description": "Shares traded on a day",
+        "unit": "shares",
+        "frequency": "DAILY",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "market_cap",
+        "displayName": "Market capitalisation",
+        "description": "Price of all shares together",
+        "monetary": true,
+        "frequency": "DAILY",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "indicator_value",
+        "displayName": "Value of the indicator",
+        "description": "The unit is the property unitName of the indicator",
+        "objectType": "MacroIndicator"
+      },
+      {
+        "apiName": "commodity_price",
+        "displayName": "Price",
+        "description": "Price of one unit of the commodity",
+        "monetary": true,
+        "objectType": "Commodity"
+      }
+    ],
     "matchRules": {
       "Company": {
         "keys": [

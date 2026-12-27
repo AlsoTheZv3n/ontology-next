@@ -9,6 +9,7 @@ import com.nexoai.ontology.core.ml.EmbeddingService;
 import com.nexoai.ontology.core.object.ChangeRecorder.Change;
 import com.nexoai.ontology.core.object.ChangeRecorder.Operation;
 import com.nexoai.ontology.core.object.Survivorship.Statement;
+import com.nexoai.ontology.core.observation.ObservationStore;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
@@ -72,6 +73,7 @@ public class ObjectWriter {
     private final ChangeRecorder recorder;
     private final LinkService links;
     private final Survivorship survivorship;
+    private final ObservationStore observations;
     private final PlanLimits limits;
     private final JobQueue jobs;
     private final JdbcTemplate jdbc;
@@ -324,7 +326,7 @@ public class ObjectWriter {
 
     /**
      * Merges {@code loserId} into {@code winnerId}: {@link Survivorship} decides which values
-     * remain. Links, source records and comments move, and the id of the loser leads to the winner.
+     * remain. Links, source records, values over time and comments move, and the id of the loser leads to the winner.
      *
      * @return what was moved, for {@link #unmerge}
      */
@@ -349,6 +351,7 @@ public class ObjectWriter {
                 "UPDATE object_sources SET object_id = ? WHERE object_id = ? RETURNING id", UUID.class, winnerId, loserId)));
         moved.set("comments", mapper.valueToTree(jdbc.queryForList(
                 "UPDATE object_comments SET object_id = ? WHERE object_id = ? RETURNING id", UUID.class, winnerId, loserId)));
+        observations.move(loserId, winnerId);
 
         Instant now = now();
         jdbc.update("""
@@ -377,6 +380,7 @@ public class ObjectWriter {
         links.moveBack(moved.path("links"), loserId, winnerId);
         moveBack("object_sources", moved.path("sources"), loserId);
         moveBack("object_comments", moved.path("comments"), loserId);
+        observations.moveBack(loserId, winnerId);
 
         OntologyObject loser = store.get(loserId);
         List<Change> changes = new ArrayList<>(List.of(new Change(Operation.RESTORE, null, loser)));

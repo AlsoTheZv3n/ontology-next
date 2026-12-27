@@ -109,13 +109,13 @@ public class PushService {
     private final Clock clock;
 
     /** Finds the source and checks that it takes records. Null for null. */
-    public DataSource source(Options options) {
-        if (options.source() == null) {
-            if (options.run() != null) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "A run needs a source");
+    public DataSource source(String name, UUID run) {
+        if (name == null) {
+            if (run != null) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "A run needs a source");
             return null;
         }
-        DataSource source = pushSource(sources.byName(options.source()).orElseThrow(() -> OntologyException.notFound("Data source", options.source())));
-        if (options.run() != null && sources.run(source.id(), options.run()).status() != SyncRun.Status.RUNNING) {
+        DataSource source = pushSource(sources.byName(name).orElseThrow(() -> OntologyException.notFound("Data source", name)));
+        if (run != null && sources.run(source.id(), run).status() != SyncRun.Status.RUNNING) {
             throw new OntologyException(ErrorCode.CONFLICT, "The run is finished");
         }
         return source;

@@ -12,6 +12,8 @@ import com.nexoai.ontology.core.domain.ports.in.RegisterObjectTypeUseCase.Proper
 import com.nexoai.ontology.core.domain.ports.in.RegisterObjectTypeUseCase.RegisterObjectTypeCommand;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.observation.Metric;
+import com.nexoai.ontology.core.observation.MetricCatalog;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,6 +22,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.UUID;
 
@@ -38,6 +41,7 @@ public class SchemaBundleService {
     private final ManageLinkTypeUseCase manageLinks;
     private final SchemaCatalog schema;
     private final MatchRuleService matchRules;
+    private final MetricCatalog metrics;
 
     @Transactional(readOnly = true)
     public SchemaBundle export() {
@@ -55,7 +59,7 @@ public class SchemaBundleService {
                                 p.required(), false, p.defaultValue(), p.description(), p.enumValues(), p.unit(), p.sensitivity())).toList())).toList();
         Map<String, MatchRules> rules = new TreeMap<>();
         schema.types().stream().filter(t -> t.matchRules() != null).forEach(t -> rules.put(t.name(), t.matchRules()));
-        return new SchemaBundle(types, links, rules);
+        return new SchemaBundle(types, links, rules, metrics.all().stream().map(MetricCatalog.Entry::metric).toList());
     }
 
     /**
@@ -105,6 +109,18 @@ public class SchemaBundleService {
                         conflicts.add(name + " is " + same.get().dataType() + ", not " + property.dataType());
                     }
                 }
+            }
+        }
+        Map<String, Metric> known = new HashMap<>();
+        metrics.all().forEach(m -> known.put(m.name(), m.metric()));
+        for (Metric wanted : bundle.metrics()) {
+            Metric current = known.get(wanted.apiName());
+            if (current == null) {
+                metrics.create(wanted);
+                created.add(wanted.apiName());
+            } else if (current.monetary() != wanted.monetary() || !Objects.equals(current.unit(), wanted.unit())
+                    || !Objects.equals(current.objectType(), wanted.objectType())) {
+                conflicts.add("the metric " + wanted.apiName() + " has another unit or belongs to another object type");
             }
         }
         if (!conflicts.isEmpty()) {
