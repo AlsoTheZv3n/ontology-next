@@ -1,9 +1,12 @@
 package com.nexoai.ontology.core.audit;
 
+import com.nexoai.ontology.core.tenant.TenantContext;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
@@ -18,23 +21,24 @@ import java.util.stream.Collectors;
 public class AuditEventService {
 
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper mapper;
 
-    @Async
-    public void record(UUID tenantId, String category, String eventType, String actor,
-                       String resourceType, UUID resourceId, String details, String ipAddress) {
-        try {
-            jdbcTemplate.update(
-                    """
-                    INSERT INTO audit_events (tenant_id, category, event_type, actor,
-                        resource_type, resource_id, details, ip_address)
-                    VALUES (?::uuid, ?, ?, ?, ?, ?::uuid, ?::jsonb, ?)
-                    """,
-                    tenantId.toString(), category, eventType, actor,
-                    resourceType, resourceId != null ? resourceId.toString() : null,
-                    details != null ? details : "{}", ipAddress);
-        } catch (Exception e) {
-            log.error("Failed to record audit event for tenant {}: {}", tenantId, e.getMessage());
-        }
+    /**
+     * Writes an event for the current tenant and user, in the caller's transaction: the event is
+     * stored exactly when the change it describes is.
+     */
+    public void record(String category, String eventType, String resourceType, UUID resourceId,
+                       Map<String, ?> details) {
+        jdbcTemplate.update("""
+                INSERT INTO audit_events (category, event_type, actor, resource_type, resource_id, details, ip_address)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
+                """, category, eventType, TenantContext.getCurrentUser(), resourceType, resourceId,
+                mapper.writeValueAsString(details), clientAddress());
+    }
+
+    private static String clientAddress() {
+        return RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes
+                ? attributes.getRequest().getRemoteAddr() : null;
     }
 
     public List<Map<String, Object>> query(UUID tenantId, String category,
@@ -83,16 +87,6 @@ public class AuditEventService {
         }
 
         return csv.toString();
-    }
-
-    public int gdprErase(UUID tenantId, String email) {
-        return jdbcTemplate.update(
-                """
-                UPDATE audit_events SET actor = 'ANONYMIZED',
-                    details = '{}'::jsonb
-                WHERE tenant_id = ?::uuid AND actor = ?
-                """,
-                tenantId.toString(), email);
     }
 
     private String csvValue(Object value) {

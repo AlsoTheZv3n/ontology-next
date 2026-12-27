@@ -1,134 +1,125 @@
 package com.nexoai.ontology.core.apikey;
 
+import com.nexoai.ontology.core.audit.AuditEventService;
+import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.security.CurrentUser;
+import com.nexoai.ontology.core.security.Permission;
+import com.nexoai.ontology.core.security.TenantBoundSecret;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.SecureRandom;
 import java.time.OffsetDateTime;
-import java.util.*;
+import java.util.List;
+import java.util.Optional;
+import java.util.TreeSet;
+import java.util.UUID;
 
+/**
+ * API keys: opaque, hashed at rest, limited to explicit scopes. A scope is the value of a
+ * {@link Permission}; a key never gets more than its creator has.
+ */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class ApiKeyService {
 
-    private final JdbcTemplate jdbcTemplate;
+    public static final String PREFIX = "nxo_";
 
-    private static final String KEY_PREFIX = "nxo_";
-    private static final int KEY_LENGTH = 32;
-    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
-    private static final String CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+    private final AuditEventService audit;
 
-    public Map<String, Object> createKey(UUID tenantId, String name, String scopes, OffsetDateTime expiresAt) {
-        String randomPart = generateRandomString(KEY_LENGTH);
-        String rawKey = KEY_PREFIX + randomPart;
-        String keyPrefix = rawKey.substring(0, 12);
-        String keyHash = sha256(rawKey);
+    /** A key that was accepted for the current request. */
+    public record AcceptedKey(UUID id, UUID tenantId, String name, List<String> scopes) {}
 
-        UUID keyId = UUID.randomUUID();
-        jdbcTemplate.update(
-                """
-                INSERT INTO api_keys (id, tenant_id, key_prefix, key_hash, name, scopes, expires_at)
-                VALUES (?::uuid, ?::uuid, ?, ?, ?, ?::jsonb, ?)
-                """,
-                keyId.toString(), tenantId.toString(), keyPrefix, keyHash, name,
-                scopes != null ? scopes : "[\"read:objects\"]",
-                expiresAt != null ? expiresAt.toString() : null);
+    public record ApiKey(UUID id, String name, String hint, List<String> scopes, boolean active, String createdBy,
+                         OffsetDateTime createdAt, OffsetDateTime expiresAt, OffsetDateTime lastUsedAt) {}
 
-        log.info("API key created: prefix={} for tenant {}", keyPrefix, tenantId);
+    /** The only moment at which the key itself is known. */
+    public record CreatedKey(ApiKey key, String secret) {}
 
-        Map<String, Object> result = new HashMap<>();
-        result.put("id", keyId);
-        result.put("key", rawKey);
-        result.put("keyPrefix", keyPrefix);
-        result.put("name", name);
-        result.put("createdAt", OffsetDateTime.now().toString());
-        return result;
+    @Transactional
+    public CreatedKey create(String name, List<String> scopes, OffsetDateTime expiresAt) {
+        List<String> granted = validateScopes(scopes);
+        if (expiresAt != null && !expiresAt.isAfter(OffsetDateTime.now())) {
+            throw new OntologyException(ErrorCode.VALIDATION_FAILED, "The expiry has to be in the future");
+        }
+        TenantBoundSecret secret = TenantBoundSecret.create(PREFIX, TenantContext.getTenantId());
+        UUID id = jdbc.queryForObject("""
+                INSERT INTO api_keys (key_prefix, key_hash, name, scopes, expires_at, created_by)
+                VALUES (?, ?, ?, ?::jsonb, ?, ?) RETURNING id
+                """, UUID.class, secret.hint(), secret.hash(), name, mapper.writeValueAsString(granted),
+                expiresAt, TenantContext.getCurrentUser());
+        audit.record("SECURITY", "API_KEY_CREATED", "api_key", id, java.util.Map.of("name", name, "scopes", granted));
+        return new CreatedKey(find(id), secret.value());
     }
 
-    public Map<String, Object> validateKey(String rawKey) {
-        if (rawKey == null || !rawKey.startsWith(KEY_PREFIX)) {
-            return null;
+    private static List<String> validateScopes(List<String> scopes) {
+        if (scopes == null || scopes.isEmpty()) {
+            throw new OntologyException(ErrorCode.VALIDATION_FAILED, "An API key needs at least one scope");
         }
-
-        String keyHash = sha256(rawKey);
-        String keyPrefix = rawKey.substring(0, Math.min(12, rawKey.length()));
-
-        try {
-            Map<String, Object> keyRow = jdbcTemplate.queryForMap(
-                    """
-                    SELECT * FROM api_keys
-                    WHERE key_prefix = ? AND key_hash = ? AND is_active = TRUE
-                    """,
-                    keyPrefix, keyHash);
-
-            // Check expiry
-            Object expiresAt = keyRow.get("expires_at");
-            if (expiresAt != null) {
-                OffsetDateTime expiry = OffsetDateTime.parse(expiresAt.toString());
-                if (expiry.isBefore(OffsetDateTime.now())) {
-                    return null;
-                }
+        for (String scope : scopes) {
+            Permission permission = Permission.of(scope).orElseThrow(() ->
+                    new OntologyException(ErrorCode.VALIDATION_FAILED, "Unknown scope: " + scope));
+            if (!CurrentUser.has(permission)) {
+                throw new OntologyException(ErrorCode.FORBIDDEN, "You cannot grant a scope you do not have: " + scope);
             }
-
-            // Update last_used_at
-            jdbcTemplate.update(
-                    "UPDATE api_keys SET last_used_at = NOW() WHERE id = ?::uuid",
-                    keyRow.get("id").toString());
-
-            return keyRow;
-        } catch (Exception e) {
-            return null;
         }
+        return List.copyOf(new TreeSet<>(scopes));
     }
 
-    public List<Map<String, Object>> listKeys(UUID tenantId) {
-        return jdbcTemplate.queryForList(
-                """
-                SELECT id, tenant_id, key_prefix, name, scopes, expires_at, last_used_at, is_active, created_at
-                FROM api_keys
-                WHERE tenant_id = ?::uuid
-                ORDER BY created_at DESC
-                """,
-                tenantId.toString());
+    /** Verifies a presented key inside the tenant it names. */
+    public Optional<AcceptedKey> authenticate(String raw) {
+        return TenantBoundSecret.parse(PREFIX, raw).flatMap(secret ->
+                TenantContext.callAs(secret.tenantId(), "system:api-key", () -> lookUp(secret)));
     }
 
-    public void revokeKey(UUID keyId) {
-        int updated = jdbcTemplate.update(
-                "UPDATE api_keys SET is_active = FALSE WHERE id = ?::uuid",
-                keyId.toString());
-        if (updated == 0) {
-            throw new OntologyException("API key not found: " + keyId);
-        }
-        log.info("API key revoked: {}", keyId);
+    private Optional<AcceptedKey> lookUp(TenantBoundSecret secret) {
+        List<AcceptedKey> found = jdbc.query("""
+                SELECT k.id, k.name, k.scopes FROM api_keys k JOIN tenants t ON t.id = k.tenant_id
+                 WHERE k.key_hash = ? AND k.is_active AND t.is_active
+                   AND (k.expires_at IS NULL OR k.expires_at > now())
+                """, (rs, i) -> new AcceptedKey(rs.getObject("id", UUID.class), secret.tenantId(),
+                rs.getString("name"), scopes(rs.getString("scopes"))), secret.hash());
+        // One write per minute at most, however busy the key is
+        found.forEach(key -> jdbc.update("""
+                UPDATE api_keys SET last_used_at = now()
+                 WHERE id = ? AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')
+                """, key.id()));
+        return found.stream().findFirst();
     }
 
-    private String generateRandomString(int length) {
-        StringBuilder sb = new StringBuilder(length);
-        for (int i = 0; i < length; i++) {
-            sb.append(CHARS.charAt(SECURE_RANDOM.nextInt(CHARS.length())));
-        }
-        return sb.toString();
+    public List<ApiKey> list() {
+        return jdbc.query("SELECT * FROM api_keys ORDER BY created_at DESC", rowMapper());
     }
 
-    private String sha256(String input) {
-        try {
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            byte[] hash = digest.digest(input.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hexString = new StringBuilder();
-            for (byte b : hash) {
-                String hex = Integer.toHexString(0xff & b);
-                if (hex.length() == 1) hexString.append('0');
-                hexString.append(hex);
-            }
-            return hexString.toString();
-        } catch (Exception e) {
-            throw new OntologyException("SHA-256 hashing failed");
+    private ApiKey find(UUID id) {
+        return jdbc.query("SELECT * FROM api_keys WHERE id = ?", rowMapper(), id).stream().findFirst()
+                .orElseThrow(() -> OntologyException.notFound("API key", id));
+    }
+
+    @Transactional
+    public void revoke(UUID id) {
+        if (jdbc.update("UPDATE api_keys SET is_active = FALSE WHERE id = ?", id) == 0) {
+            throw OntologyException.notFound("API key", id);
         }
+        audit.record("SECURITY", "API_KEY_REVOKED", "api_key", id, java.util.Map.of());
+    }
+
+    private RowMapper<ApiKey> rowMapper() {
+        return (rs, i) -> new ApiKey(rs.getObject("id", UUID.class), rs.getString("name"),
+                rs.getString("key_prefix"), scopes(rs.getString("scopes")), rs.getBoolean("is_active"),
+                rs.getString("created_by"), rs.getObject("created_at", OffsetDateTime.class),
+                rs.getObject("expires_at", OffsetDateTime.class), rs.getObject("last_used_at", OffsetDateTime.class));
+    }
+
+    private List<String> scopes(String json) {
+        return mapper.readValue(json, new TypeReference<List<String>>() {});
     }
 }

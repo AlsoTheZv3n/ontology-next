@@ -1,5 +1,7 @@
 package com.nexoai.ontology.core.agent;
 
+import com.nexoai.ontology.core.security.CurrentUser;
+import com.nexoai.ontology.core.security.Permission;
 import tools.jackson.databind.JsonNode;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectTypeRepository;
 import com.nexoai.ontology.core.agent.llm.LlmToolDefinition;
@@ -13,7 +15,8 @@ import java.util.*;
 
 /**
  * Ontology-specific tools the AI agent can invoke.
- * Each tool returns a structured result the agent can interpret.
+ * Each tool returns a structured result the agent can interpret, and checks the permission of the
+ * user on whose behalf the agent acts.
  */
 @Component
 @RequiredArgsConstructor
@@ -25,6 +28,7 @@ public class OntologyAgentTools {
     private final JpaObjectTypeRepository objectTypeRepository;
 
     public Map<String, Object> getOntologySchema() {
+        CurrentUser.requirePermission(Permission.SCHEMA_READ);
         var types = objectTypeRepository.findByIsActiveTrue();
         List<Map<String, Object>> schema = types.stream().map(ot -> {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -39,6 +43,7 @@ public class OntologyAgentTools {
     }
 
     public Map<String, Object> searchObjects(String objectType, String query, int limit) {
+        CurrentUser.requirePermission(Permission.OBJECTS_READ);
         try {
             var results = semanticSearchService.search(query, objectType, limit, 0.0f);
             return Map.of(
@@ -65,6 +70,7 @@ public class OntologyAgentTools {
     }
 
     public Map<String, Object> traverseLinks(String objectId, String linkType, int depth) {
+        CurrentUser.requirePermission(Permission.OBJECTS_READ);
         var objects = objectService.traverseLinks(UUID.fromString(objectId), linkType, depth);
         return Map.of(
                 "linkedObjects", objects.stream().map(o -> Map.of(
@@ -78,6 +84,7 @@ public class OntologyAgentTools {
     }
 
     public Map<String, Object> aggregateObjects(String objectType, String operation, String property) {
+        CurrentUser.requirePermission(Permission.OBJECTS_READ);
         var page = objectService.searchObjects(objectType, 1000, null);
         var items = page.items();
 

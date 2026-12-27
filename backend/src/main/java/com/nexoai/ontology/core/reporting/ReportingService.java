@@ -91,7 +91,7 @@ public class ReportingService {
             return jdbcTemplate.queryForMap(
                     "SELECT * FROM dashboards WHERE id = ?::uuid", dashboardId.toString());
         } catch (Exception e) {
-            throw new OntologyException("Dashboard not found: " + dashboardId);
+            throw OntologyException.notFound("Dashboard", dashboardId);
         }
     }
 }

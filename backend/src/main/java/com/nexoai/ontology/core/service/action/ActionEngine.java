@@ -34,7 +34,7 @@ public class ActionEngine {
                                        JsonNode params, String performedBy) {
         // 1. ActionType laden
         ActionTypeEntity entity = actionTypeRepository.findByApiName(actionTypeName)
-                .orElseThrow(() -> new OntologyException("ActionType not found: " + actionTypeName));
+                .orElseThrow(() -> OntologyException.notFound("ActionType", actionTypeName));
         ActionType actionType = toDomain(entity);
 
         // 2. Approval Check

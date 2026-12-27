@@ -1,5 +1,6 @@
 package com.nexoai.ontology.support;
 
+import com.nexoai.ontology.core.security.Role;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -84,9 +85,25 @@ public abstract class IntegrationTest {
         String email = "owner@" + slug + ".example";
         String password = "correct-horse-battery-" + slug;
         Api.Response r = anonymous.post("/api/auth/register", Map.of(
-                "tenantApiName", slug, "tenantDisplayName", slug, "email", email, "password", password));
+                "tenant", slug, "tenantName", slug, "email", email, "password", password));
         r.expect(200);
-        return new TestTenant(UUID.fromString(r.json().path("tenantId").asString()), slug, email, password,
-                anonymous.withToken(r.json().path("token").asString()));
+        return new TestTenant(UUID.fromString(r.json().path("tenant").path("id").asString()), slug, email, password,
+                anonymous.withToken(r.json().path("accessToken").asString()));
+    }
+
+    /** Another user of the tenant, invited and logged in with this role. */
+    protected Api newUser(TestTenant tenant, Role role) {
+        String email = role.name().toLowerCase() + SEQUENCE.incrementAndGet() + "@" + tenant.slug() + ".example";
+        String token = tenant.api().post("/api/v1/invitations", Map.of("email", email, "role", role))
+                .expect(201).json().path("token").asString();
+        return anonymous.withToken(anonymous.post("/api/auth/accept-invitation",
+                Map.of("token", token, "password", "correct-horse-battery-staple"))
+                .expect(200).json().path("accessToken").asString());
+    }
+
+    protected Api platformAdmin() {
+        return anonymous.withToken(anonymous.post("/api/platform/auth/login",
+                Map.of("email", "operator@nexo.example", "password", "platform-correct-horse"))
+                .expect(200).json().path("accessToken").asString());
     }
 }

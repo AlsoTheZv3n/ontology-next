@@ -26,7 +26,6 @@ import java.util.Map;
  */
 @RestController
 @RequestMapping("/api/admin/oauth-clients")
-@PreAuthorize("hasRole('OWNER')")
 @RequiredArgsConstructor
 @Slf4j
 public class OAuthClientAdminController {
@@ -35,6 +34,7 @@ public class OAuthClientAdminController {
     private final CryptoService crypto;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('platform:admin')")
     public List<Map<String, Object>> list() {
         try {
             return jdbc.queryForList("""
@@ -61,6 +61,7 @@ public class OAuthClientAdminController {
     ) {}
 
     @PutMapping("/{connectorId}")
+    @PreAuthorize("hasAuthority('platform:admin')")
     public ResponseEntity<Map<String, String>> upsert(
             @PathVariable String connectorId,
             @RequestBody OAuthClientUpsertRequest req) {
@@ -124,6 +125,7 @@ public class OAuthClientAdminController {
     }
 
     @DeleteMapping("/{connectorId}")
+    @PreAuthorize("hasAuthority('platform:admin')")
     public ResponseEntity<Map<String, String>> delete(@PathVariable String connectorId) {
         int n = jdbc.update("DELETE FROM connector_oauth_clients WHERE connector_id = ?",
                 connectorId);

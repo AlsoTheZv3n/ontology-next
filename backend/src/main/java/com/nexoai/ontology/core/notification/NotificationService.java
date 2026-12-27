@@ -58,7 +58,7 @@ public class NotificationService {
                 "UPDATE notifications SET is_read = TRUE WHERE id = ?::uuid",
                 notificationId.toString());
         if (updated == 0) {
-            throw new OntologyException("Notification not found: " + notificationId);
+            throw OntologyException.notFound("Notification", notificationId);
         }
     }
 

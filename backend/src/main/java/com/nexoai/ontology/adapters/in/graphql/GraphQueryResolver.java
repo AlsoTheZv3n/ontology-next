@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.service.object.GraphQueryService;
 import com.nexoai.ontology.core.service.object.GraphQueryService.*;
 import lombok.RequiredArgsConstructor;
@@ -16,6 +17,7 @@ public class GraphQueryResolver {
     private final GraphQueryService graphQueryService;
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('objects:read')")
     public Map<String, Object> loadObjectGraph(@Argument String rootObjectId,
                                                 @Argument Integer depth,
                                                 @Argument List<String> linkTypeFilter) {
@@ -48,6 +50,7 @@ public class GraphQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('objects:read')")
     public List<Map<String, Object>> findPath(@Argument String fromObjectId,
                                                @Argument String toObjectId,
                                                @Argument Integer maxHops) {

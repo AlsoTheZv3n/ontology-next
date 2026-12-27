@@ -1,0 +1,20 @@
+# Local development only. The values are public; SecretsGuard rejects them in every other profile.
+spring:
+  graphql:
+    graphiql:
+      enabled: true
+
+nexo:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:dev-only-jwt-secret-dev-only-jwt-secret-dev-only}
+    registration:
+      enabled: true
+    cookie:
+      secure: false
+    allowed-origins: http://localhost:3005
+  encryption:
+    key: ${NEXO_ENCRYPTION_KEY:ZGV2LW9ubHktZW5jcnlwdGlvbi1rZXktMzItYnl0ZXM=}
+  ml:
+    fail-fast: false
+    auto-download: true

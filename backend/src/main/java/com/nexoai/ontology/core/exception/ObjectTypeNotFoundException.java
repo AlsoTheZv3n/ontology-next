@@ -4,6 +4,6 @@ import java.util.UUID;
 
 public class ObjectTypeNotFoundException extends OntologyException {
     public ObjectTypeNotFoundException(UUID id) {
-        super("ObjectType not found: " + id);
+        super(ErrorCode.NOT_FOUND, "ObjectType not found: " + id);
     }
 }

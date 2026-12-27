@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.ml.PropertyExtractionService;
 import com.nexoai.ontology.core.ml.SemanticSearchService;
 import com.nexoai.ontology.core.ml.SemanticSearchService.SemanticSearchResult;
@@ -18,6 +19,7 @@ public class MLQueryResolver {
     private final PropertyExtractionService propertyExtractionService;
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('objects:read')")
     public List<Map<String, Object>> semanticSearch(
             @Argument String query,
             @Argument String objectType,
@@ -45,6 +47,7 @@ public class MLQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('schema:read')")
     public Map<String, Object> extractProperties(@Argument String rawText, @Argument String targetObjectType) {
         return propertyExtractionService.extractProperties(rawText, targetObjectType);
     }

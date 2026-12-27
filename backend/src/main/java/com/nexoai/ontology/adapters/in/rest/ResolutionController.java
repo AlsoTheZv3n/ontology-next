@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.entityresolution.ResolutionService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -25,17 +26,20 @@ public class ResolutionController {
     private final ResolutionService resolutionService;
 
     @GetMapping("/pending")
+    @PreAuthorize("hasAuthority('quality:read')")
     public ResponseEntity<List<Map<String, Object>>> pending(
             @RequestParam(defaultValue = "50") int limit) {
         return ResponseEntity.ok(resolutionService.pending(Math.min(limit, 200)));
     }
 
     @PostMapping("/{id}/approve")
+    @PreAuthorize("hasAuthority('quality:manage')")
     public ResponseEntity<Map<String, Object>> approve(@PathVariable UUID id) {
         return ResponseEntity.ok(resolutionService.approve(id, TenantContext.getCurrentUser()));
     }
 
     @PostMapping("/{id}/reject")
+    @PreAuthorize("hasAuthority('quality:manage')")
     public ResponseEntity<Map<String, Object>> reject(@PathVariable UUID id) {
         return ResponseEntity.ok(resolutionService.reject(id, TenantContext.getCurrentUser()));
     }

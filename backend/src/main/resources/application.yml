@@ -38,7 +38,7 @@ spring:
 
   graphql:
     graphiql:
-      enabled: true
+      enabled: false
     schema:
       locations: classpath:graphql/
 
@@ -55,22 +55,33 @@ management:
       application: nexo-ontology
 
 nexo:
+  security:
+    jwt:
+      # Required. Generate with: openssl rand -base64 48
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:nexo-ontology}
+      access-token-lifetime: ${JWT_ACCESS_TOKEN_LIFETIME:15m}
+      refresh-token-lifetime: ${JWT_REFRESH_TOKEN_LIFETIME:14d}
+    registration:
+      enabled: ${REGISTRATION_ENABLED:false}
+    cookie:
+      # Browsers drop the session cookie on plain HTTP unless this is false
+      secure: ${COOKIE_SECURE:true}
+    platform-admin:
+      email: ${PLATFORM_ADMIN_EMAIL:}
+      password: ${PLATFORM_ADMIN_PASSWORD:}
+    # Comma-separated origins of browser clients on another host
+    allowed-origins: ${ALLOWED_ORIGINS:}
+    metrics-token: ${METRICS_TOKEN:}
+  encryption:
+    # Required. Base64 of 32 random bytes: openssl rand -base64 32
+    key: ${NEXO_ENCRYPTION_KEY:}
+    # Older keys, comma-separated, still accepted for decryption after a rotation
+    key.legacy: ${NEXO_ENCRYPTION_KEY_LEGACY:}
   n8n:
-    webhook-secret: ${N8N_WEBHOOK_SECRET:nexo-n8n-secret}
     callback-base-url: ${N8N_CALLBACK_URL:http://localhost:8081}
-  jwt:
-    secret: ${JWT_SECRET:nexo-ontology-super-secret-key-that-is-at-least-256-bits-long!}
-    expiration-ms: ${JWT_EXPIRATION:86400000}
   cdc:
     enabled: ${CDC_ENABLED:false}
-  security:
-    auth-enforced: ${AUTH_ENFORCED:false}
-  encryption:
-    # Base64 of 32 random bytes. Generate with: openssl rand -base64 32
-    # Rotating this key invalidates all encrypted secrets (OAuth tokens, etc.)
-    # The dev fallback below is deterministic so local stacks can decrypt across restarts.
-    # NEVER use the fallback in production — set NEXO_ENCRYPTION_KEY explicitly.
-    key: ${NEXO_ENCRYPTION_KEY:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
   ml:
     model-path: ${NEXO_ML_MODEL_PATH:}
     fail-fast: ${NEXO_ML_FAIL_FAST:false}

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.collab.CollaborationService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -20,12 +21,11 @@ public class CollaborationController {
     // --- Comments ---
 
     @PostMapping("/api/v1/objects/{objectId}/comments")
+    @PreAuthorize("hasAuthority('comments:write')")
     public ResponseEntity<Map<String, Object>> addComment(@PathVariable UUID objectId,
                                                            @RequestBody Map<String, Object> request) {
         UUID tenantId = TenantContext.getTenantId();
-        String author = request.get("author") != null
-                ? (String) request.get("author")
-                : TenantContext.getCurrentUser();
+        String author = TenantContext.getCurrentUser();
         String content = (String) request.get("content");
 
         Map<String, Object> comment = collaborationService.addComment(tenantId, objectId, author, content);
@@ -33,6 +33,7 @@ public class CollaborationController {
     }
 
     @GetMapping("/api/v1/objects/{objectId}/comments")
+    @PreAuthorize("hasAuthority('objects:read')")
     public ResponseEntity<List<Map<String, Object>>> getComments(@PathVariable UUID objectId) {
         return ResponseEntity.ok(collaborationService.getComments(objectId));
     }
@@ -40,18 +41,17 @@ public class CollaborationController {
     // --- Watches ---
 
     @PostMapping("/api/v1/objects/{objectId}/watch")
-    public ResponseEntity<Map<String, Object>> toggleWatch(@PathVariable UUID objectId,
-                                                            @RequestBody(required = false) Map<String, Object> request) {
+    @PreAuthorize("hasAuthority('objects:read')")
+    public ResponseEntity<Map<String, Object>> toggleWatch(@PathVariable UUID objectId) {
         UUID tenantId = TenantContext.getTenantId();
-        String email = (request != null && request.get("email") != null)
-                ? (String) request.get("email")
-                : TenantContext.getCurrentUser();
+        String email = TenantContext.getCurrentUser();
 
         Map<String, Object> result = collaborationService.watch(tenantId, objectId, email);
         return ResponseEntity.ok(result);
     }
 
     @GetMapping("/api/v1/objects/{objectId}/watchers")
+    @PreAuthorize("hasAuthority('objects:read')")
     public ResponseEntity<List<Map<String, Object>>> getWatchers(@PathVariable UUID objectId) {
         return ResponseEntity.ok(collaborationService.getWatchers(objectId));
     }
@@ -59,11 +59,10 @@ public class CollaborationController {
     // --- Saved Searches ---
 
     @PostMapping("/api/v1/saved-searches")
+    @PreAuthorize("hasAuthority('objects:read')")
     public ResponseEntity<Map<String, Object>> saveSearch(@RequestBody Map<String, Object> request) {
         UUID tenantId = TenantContext.getTenantId();
-        String email = request.get("email") != null
-                ? (String) request.get("email")
-                : TenantContext.getCurrentUser();
+        String email = TenantContext.getCurrentUser();
         String name = (String) request.get("name");
         String query = request.get("query") != null ? request.get("query").toString() : null;
         boolean isShared = Boolean.TRUE.equals(request.get("isShared"));
@@ -73,10 +72,10 @@ public class CollaborationController {
     }
 
     @GetMapping("/api/v1/saved-searches")
-    public ResponseEntity<List<Map<String, Object>>> getSavedSearches(
-            @RequestParam(required = false) String email) {
+    @PreAuthorize("hasAuthority('objects:read')")
+    public ResponseEntity<List<Map<String, Object>>> getSavedSearches() {
         UUID tenantId = TenantContext.getTenantId();
-        String userEmail = email != null ? email : TenantContext.getCurrentUser();
+        String userEmail = TenantContext.getCurrentUser();
         return ResponseEntity.ok(collaborationService.getSavedSearches(tenantId, userEmail));
     }
 }

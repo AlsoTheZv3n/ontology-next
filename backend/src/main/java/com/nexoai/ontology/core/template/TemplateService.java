@@ -36,7 +36,7 @@ public class TemplateService {
                     "SELECT * FROM object_type_templates WHERE id = ?::uuid",
                     id.toString());
         } catch (Exception e) {
-            throw new OntologyException("Template not found: " + id);
+            throw OntologyException.notFound("Template", id);
         }
     }
 

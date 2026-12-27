@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.export.TenantExportService;
 import com.nexoai.ontology.core.tenant.TenantContext;
@@ -23,6 +24,7 @@ public class DataExportController {
     private final TenantExportService tenantExportService;
 
     @PostMapping
+    @PreAuthorize("hasAuthority('export:run')")
     public ResponseEntity<Map<String, Object>> startExport(
             @RequestBody(required = false) Map<String, String> request) {
         UUID tenantId = TenantContext.getTenantId();
@@ -35,11 +37,13 @@ public class DataExportController {
     }
 
     @GetMapping("/{jobId}")
+    @PreAuthorize("hasAuthority('export:run')")
     public ResponseEntity<Map<String, Object>> getStatus(@PathVariable UUID jobId) {
         return ResponseEntity.ok(tenantExportService.getExportStatus(jobId));
     }
 
     @GetMapping("/{jobId}/download")
+    @PreAuthorize("hasAuthority('export:run')")
     public ResponseEntity<Resource> download(@PathVariable UUID jobId) {
         String filePath = tenantExportService.getExportFilePath(jobId);
         File file = new File(filePath);

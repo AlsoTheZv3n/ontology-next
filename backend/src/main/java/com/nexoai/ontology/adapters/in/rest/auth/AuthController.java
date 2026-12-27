@@ -1,92 +1,129 @@
 package com.nexoai.ontology.adapters.in.rest.auth;
 
-import com.nexoai.ontology.adapters.out.persistence.entity.TenantEntity;
-import com.nexoai.ontology.adapters.out.persistence.entity.TenantUserEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaTenantRepository;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaTenantUserRepository;
+import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
-import com.nexoai.ontology.core.tenant.JwtTokenService;
-import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.identity.AuthService;
+import com.nexoai.ontology.core.security.Permission;
+import com.nexoai.ontology.core.security.Role;
+import com.nexoai.ontology.core.security.SecurityProperties;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Login and session. The access token is returned in the body and kept in memory by the client;
+ * the refresh token only travels in an HttpOnly cookie. See docs/adr/0002-authentication.md.
+ */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
-    private final JpaTenantRepository tenantRepository;
-    private final JpaTenantUserRepository userRepository;
-    private final JwtTokenService jwtTokenService;
-    private final PasswordEncoder passwordEncoder;
+    static final String REFRESH_COOKIE = "nexo_refresh";
+
+    private final AuthService auth;
+    private final SecurityProperties properties;
+
+    public record LoginRequest(@NotBlank @Size(max = 63) String tenant, @NotBlank @Size(max = 255) String email,
+                               @NotBlank @Size(max = 200) String password) {}
+
+    public record RegisterRequest(@NotBlank String tenant, @NotBlank @Size(max = 255) String tenantName,
+                                  @NotBlank @Email @Size(max = 255) String email, @NotBlank String password) {}
+
+    public record TokenPasswordRequest(@NotBlank String token, @NotBlank String password) {}
+
+    public record UserInfo(UUID id, String email, Role role, List<String> permissions) {}
+
+    public record TenantInfo(UUID id, String slug, String name, String plan) {}
+
+    public record SessionResponse(String accessToken, String tokenType, long expiresIn,
+                                  UserInfo user, TenantInfo tenant) {}
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, String> request) {
-        String email = request.get("email");
-        String password = request.get("password");
+    public ResponseEntity<SessionResponse> login(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
+        return respond(auth.login(body.tenant(), body.email(), body.password(), request.getRemoteAddr()));
+    }
 
-        TenantEntity tenant = tenantRepository.findByApiName(request.get("tenant"))
-                .orElseThrow(() -> new OntologyException("Invalid credentials"));
-        TenantUserEntity user = TenantContext.callAs(tenant.getId(), "system:login",
-                        () -> userRepository.findByEmail(email))
-                .orElseThrow(() -> new OntologyException("Invalid credentials"));
+    /** The custom header cannot be sent cross-site without a CORS preflight, which protects the cookie. */
+    @PostMapping("/refresh")
+    public ResponseEntity<SessionResponse> refresh(
+            @CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
+            @RequestHeader(name = "X-Requested-With", required = false) String requestedWith) {
+        requireSameSite(requestedWith);
+        if (refreshToken == null) throw new OntologyException(ErrorCode.UNAUTHENTICATED, "No session");
+        return respond(auth.refresh(refreshToken));
+    }
 
-        if (!passwordEncoder.matches(password, user.getPasswordHash())) {
-            throw new OntologyException("Invalid credentials");
-        }
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@CookieValue(name = REFRESH_COOKIE, required = false) String refreshToken,
+                                       @RequestHeader(name = "X-Requested-With", required = false) String requestedWith) {
+        requireSameSite(requestedWith);
+        if (refreshToken != null) auth.logout(refreshToken);
+        return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO)).build();
+    }
 
-        String token = jwtTokenService.generateToken(
-                user.getEmail(), tenant.getId(), tenant.getApiName(), user.getRole());
-
-        return ResponseEntity.ok(Map.of(
-                "token", token,
-                "email", user.getEmail(),
-                "role", user.getRole(),
-                "tenantId", tenant.getId().toString(),
-                "tenantName", tenant.getDisplayName(),
-                "tenantApiName", tenant.getApiName()
-        ));
+    @GetMapping("/config")
+    public Map<String, Object> config() {
+        return Map.of("registrationEnabled", auth.registrationEnabled());
     }
 
     @PostMapping("/register")
-    public ResponseEntity<Map<String, Object>> register(@RequestBody Map<String, String> request) {
-        String tenantApiName = request.get("tenantApiName");
-        String tenantDisplayName = request.get("tenantDisplayName");
-        String email = request.get("email");
-        String password = request.get("password");
+    public ResponseEntity<SessionResponse> register(@Valid @RequestBody RegisterRequest body) {
+        return respond(auth.register(body.tenant(), body.tenantName(), body.email(), body.password()));
+    }
 
-        if (tenantRepository.existsByApiName(tenantApiName)) {
-            throw new OntologyException("Tenant already exists: " + tenantApiName);
+    @PostMapping("/accept-invitation")
+    public ResponseEntity<SessionResponse> acceptInvitation(@Valid @RequestBody TokenPasswordRequest body) {
+        return respond(auth.acceptInvitation(body.token(), body.password()));
+    }
+
+    @PostMapping("/reset-password")
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody TokenPasswordRequest body) {
+        auth.resetPassword(body.token(), body.password());
+        return ResponseEntity.noContent().build();
+    }
+
+    private static void requireSameSite(String requestedWith) {
+        if (requestedWith == null) {
+            throw new OntologyException(ErrorCode.INVALID_REQUEST, "The header X-Requested-With is required");
         }
+    }
 
-        // Create tenant
-        TenantEntity tenant = tenantRepository.save(TenantEntity.builder()
-                .apiName(tenantApiName)
-                .displayName(tenantDisplayName)
-                .plan("FREE")
-                .build());
+    private ResponseEntity<SessionResponse> respond(AuthService.Session session) {
+        var user = session.user();
+        var tenant = session.tenant();
+        SessionResponse body = new SessionResponse(session.accessToken(), "Bearer", session.expiresInSeconds(),
+                new UserInfo(user.id(), user.email(), user.role(),
+                        user.role().permissions().stream().map(Permission::value).sorted().toList()),
+                new TenantInfo(tenant.id(), tenant.slug(), tenant.name(), tenant.plan()));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.SET_COOKIE,
+                        cookie(session.refreshToken(), properties.jwt().refreshTokenLifetime()))
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(body);
+    }
 
-        // Create owner user
-        TenantUserEntity user = TenantContext.callAs(tenant.getId(), "system:registration",
-                () -> userRepository.save(TenantUserEntity.builder()
-                        .email(email)
-                        .passwordHash(passwordEncoder.encode(password))
-                        .role("OWNER")
-                        .build()));
-
-        String token = jwtTokenService.generateToken(
-                user.getEmail(), tenant.getId(), tenant.getApiName(), user.getRole());
-
-        return ResponseEntity.ok(Map.of(
-                "token", token,
-                "tenantId", tenant.getId().toString(),
-                "tenantApiName", tenant.getApiName(),
-                "message", "Tenant created successfully"
-        ));
+    private String cookie(String value, Duration maxAge) {
+        return ResponseCookie.from(REFRESH_COOKIE, value)
+                .httpOnly(true).secure(properties.cookie().secure()).sameSite("Strict")
+                .path("/api/auth").maxAge(maxAge).build().toString();
     }
 }

@@ -39,7 +39,7 @@ public class OntologyObjectService {
         var objectType = objectTypeRepository.findByIsActiveTrue().stream()
                 .filter(ot -> ot.getApiName().equals(objectTypeName))
                 .findFirst()
-                .orElseThrow(() -> new OntologyException("ObjectType not found: " + objectTypeName));
+                .orElseThrow(() -> OntologyException.notFound("ObjectType", objectTypeName));
 
         var now = java.time.Instant.now();
         OntologyObjectEntity entity = OntologyObjectEntity.builder()
@@ -57,7 +57,7 @@ public class OntologyObjectService {
     @Transactional(readOnly = true)
     public OntologyObject getObject(UUID id) {
         var entity = objectRepository.findById(id)
-                .orElseThrow(() -> new OntologyException("Object not found: " + id));
+                .orElseThrow(() -> OntologyException.notFound("Object", id));
         String typeName = resolveObjectTypeName(entity.getObjectTypeId());
         return toDomain(entity, typeName);
     }
@@ -90,7 +90,7 @@ public class OntologyObjectService {
         var objectType = objectTypeRepository.findByIsActiveTrue().stream()
                 .filter(ot -> ot.getApiName().equals(objectTypeName))
                 .findFirst()
-                .orElseThrow(() -> new OntologyException("ObjectType not found: " + objectTypeName));
+                .orElseThrow(() -> OntologyException.notFound("ObjectType", objectTypeName));
 
         Page<OntologyObjectEntity> page = objectRepository.findByObjectTypeId(
                 objectType.getId(), PageRequest.of(0, limit));
@@ -117,7 +117,7 @@ public class OntologyObjectService {
                                                   LineageService.SourceType sourceType,
                                                   String sourceId, String sourceName) {
         var entity = objectRepository.findById(objectId)
-                .orElseThrow(() -> new OntologyException("Object not found: " + objectId));
+                .orElseThrow(() -> OntologyException.notFound("Object", objectId));
 
         JsonNode existing = parseJson(entity.getProperties());
         ObjectNode merged = existing.deepCopy().isObject()
@@ -174,7 +174,7 @@ public class OntologyObjectService {
 
     public boolean deleteObject(String objectTypeName, UUID objectId) {
         if (!objectRepository.existsById(objectId)) {
-            throw new OntologyException("Object not found: " + objectId);
+            throw OntologyException.notFound("Object", objectId);
         }
         objectRepository.deleteById(objectId);
         return true;
@@ -185,7 +185,7 @@ public class OntologyObjectService {
         var linkType = linkTypeRepository.findAll().stream()
                 .filter(lt -> lt.getApiName().equals(linkTypeName))
                 .findFirst()
-                .orElseThrow(() -> new OntologyException("LinkType not found: " + linkTypeName));
+                .orElseThrow(() -> OntologyException.notFound("LinkType", linkTypeName));
 
         List<ObjectLinkEntity> links = linkRepository.findBySourceIdAndLinkTypeId(objectId, linkType.getId());
         return links.stream()

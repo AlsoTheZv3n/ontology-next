@@ -1,64 +1,74 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.gdpr.GdprErasureService;
+import com.nexoai.ontology.core.identity.UserService;
+import com.nexoai.ontology.core.security.CurrentUser;
+import com.nexoai.ontology.core.security.TokenService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
-/**
- * Self-service endpoints scoped to the currently-authenticated user.
- *
- * The GDPR self-service path (/me/erase) is the counterpart to the admin-only
- * /api/v1/audit/gdpr/erase/{email} shipped in prod-14. Art. 17 gives each
- * data subject a direct right to erasure — not only via an admin ticket.
- *
- * A confirmation phrase is required because browser history, accidental
- * double-clicks, and copy-pasted curl commands all make destructive
- * endpoints scarily easy to trigger by mistake. The phrase must match
- * exactly "DELETE MY DATA".
- */
+/** What concerns only the caller: identity, password, WebSocket ticket, erasure of own data. */
 @RestController
 @RequestMapping("/api/v1/me")
+@PreAuthorize("isAuthenticated()")
 @RequiredArgsConstructor
 public class MeController {
 
     static final String REQUIRED_CONFIRMATION = "DELETE MY DATA";
 
     private final GdprErasureService erasureService;
+    private final UserService users;
+    private final TokenService tokens;
+
+    public record Me(CurrentUser user, Set<String> permissions) {}
+
+    public record ChangePassword(@NotBlank String currentPassword, @NotBlank String newPassword) {}
+
+    public record EraseRequest(String confirm) {}
+
+    @GetMapping
+    public Me me() {
+        return new Me(CurrentUser.require(), new TreeSet<>(CurrentUser.permissions()));
+    }
+
+    @PostMapping("/password")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void changePassword(@Valid @RequestBody ChangePassword body) {
+        users.changeOwnPassword(body.currentPassword(), body.newPassword());
+    }
+
+    @PostMapping("/ws-ticket")
+    public Map<String, String> webSocketTicket() {
+        CurrentUser me = CurrentUser.require();
+        return Map.of("ticket", tokens.webSocketTicket(me.id(), me.name(), me.tenantId()));
+    }
 
     @GetMapping("/erase/dry-run")
-    public GdprErasureService.EraseReport dryRun(
-            @AuthenticationPrincipal UserDetails principal) {
-        String email = resolveEmail(principal);
-        return erasureService.dryRun(email);
+    public GdprErasureService.EraseReport dryRun() {
+        return erasureService.dryRun(CurrentUser.requirePerson().name());
     }
 
+    /** The phrase prevents erasure by a stray click or a pasted command. */
     @PostMapping("/erase")
-    public ResponseEntity<?> eraseMe(
-            @AuthenticationPrincipal UserDetails principal,
-            @RequestBody(required = false) Map<String, String> body) {
-
-        String confirm = body == null ? "" : body.getOrDefault("confirm", "");
-        if (!REQUIRED_CONFIRMATION.equals(confirm)) {
-            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
-                    "error", "confirmation_phrase_required",
-                    "message", "POST { \"confirm\": \"" + REQUIRED_CONFIRMATION + "\" }"
-            ));
+    public GdprErasureService.EraseReport eraseMe(@RequestBody(required = false) EraseRequest body) {
+        if (body == null || !REQUIRED_CONFIRMATION.equals(body.confirm())) {
+            throw new OntologyException("Confirm with {\"confirm\": \"" + REQUIRED_CONFIRMATION + "\"}");
         }
-        String email = resolveEmail(principal);
-        var report = erasureService.eraseByEmail(email, email, "self-service");
-        return ResponseEntity.ok(report);
-    }
-
-    private String resolveEmail(UserDetails principal) {
-        if (principal == null || principal.getUsername() == null) {
-            throw new IllegalStateException("no authenticated principal");
-        }
-        return principal.getUsername();
+        String email = CurrentUser.requirePerson().name();
+        return erasureService.eraseByEmail(email, email, "self-service");
     }
 }

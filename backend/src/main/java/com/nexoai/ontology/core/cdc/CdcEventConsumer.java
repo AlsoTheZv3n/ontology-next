@@ -163,10 +163,8 @@ public class CdcEventConsumer {
             }
         }
 
-        wsPublisher.broadcastChange(ObjectChangeEvent.builder()
-                .operation(operation.toUpperCase())
-                .timestamp(Instant.now())
-                .build());
+        UUID tenantId = TenantContext.getTenantIdOrNull();
+        if (tenantId != null) wsPublisher.publish(tenantId, ObjectChangeEvent.of(operation.toUpperCase(), null, null));
     }
 
     private void incrementCounter(String name, String... tags) {

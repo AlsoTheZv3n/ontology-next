@@ -57,7 +57,7 @@ public class WorkflowService {
             return jdbcTemplate.queryForMap(
                     "SELECT * FROM workflows WHERE id = ?::uuid", workflowId.toString());
         } catch (Exception e) {
-            throw new OntologyException("Workflow not found: " + workflowId);
+            throw OntologyException.notFound("Workflow", workflowId);
         }
     }
 

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.quality.DataQualityService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -19,12 +20,14 @@ public class DataQualityController {
     private final DataQualityService dataQualityService;
 
     @GetMapping("/{objectType}/report")
+    @PreAuthorize("hasAuthority('quality:read')")
     public ResponseEntity<Map<String, Object>> getLatestReport(@PathVariable UUID objectType) {
         UUID tenantId = TenantContext.getTenantId();
         return ResponseEntity.ok(dataQualityService.getLatestReport(tenantId, objectType));
     }
 
     @PostMapping("/{objectType}/scan")
+    @PreAuthorize("hasAuthority('quality:manage')")
     public ResponseEntity<Map<String, Object>> triggerScan(@PathVariable UUID objectType) {
         UUID tenantId = TenantContext.getTenantId();
         Map<String, Object> report = dataQualityService.runQualityReport(tenantId, objectType);
@@ -32,12 +35,14 @@ public class DataQualityController {
     }
 
     @GetMapping("/{objectType}/rules")
+    @PreAuthorize("hasAuthority('quality:read')")
     public ResponseEntity<List<Map<String, Object>>> listRules(@PathVariable UUID objectType) {
         return ResponseEntity.ok(dataQualityService.getRules(objectType));
     }
 
     @PostMapping("/{objectType}/rules")
     @SuppressWarnings("unchecked")
+    @PreAuthorize("hasAuthority('quality:manage')")
     public ResponseEntity<Map<String, Object>> addRule(@PathVariable UUID objectType,
                                                         @RequestBody Map<String, Object> request) {
         String propertyName = (String) request.get("propertyName");

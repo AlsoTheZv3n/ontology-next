@@ -33,7 +33,6 @@ import java.util.UUID;
  */
 @RestController
 @RequestMapping("/api/v1/cdc/dlq")
-@PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
 @Slf4j
 public class CdcDlqController {
@@ -44,6 +43,7 @@ public class CdcDlqController {
     private final MeterRegistry meterRegistry;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('connectors:manage')")
     public List<Map<String, Object>> list(
             @RequestParam(defaultValue = "100") int limit) {
         int capped = Math.min(Math.max(limit, 1), 500);
@@ -61,6 +61,7 @@ public class CdcDlqController {
     }
 
     @PostMapping("/{id}/replay")
+    @PreAuthorize("hasAuthority('connectors:manage')")
     public ResponseEntity<?> replay(@PathVariable UUID id) {
         CdcEventConsumer consumer = consumerProvider.getIfAvailable();
         if (consumer == null) {
@@ -108,6 +109,7 @@ public class CdcDlqController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('connectors:manage')")
     public ResponseEntity<Map<String, String>> discard(@PathVariable UUID id) {
         int deleted = jdbc.update("DELETE FROM cdc_dead_letter_queue WHERE id = ?::uuid",
                 id.toString());

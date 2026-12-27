@@ -1,5 +1,18 @@
 nexo:
   ml:
     fail-fast: false
+  encryption:
+    key: 3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs=
   security:
-    auth-enforced: true
+    jwt:
+      secret: integration-test-4f9a1c7be2d05863-integration-test
+    registration:
+      enabled: true
+    login:
+      attempts-per-account: 5
+      attempts-per-address: 100000
+    platform-admin:
+      email: operator@nexo.example
+      password: platform-correct-horse
+    allowed-origins: https://app.nexo.example
+    metrics-token: scrape-9b1f7c3a5e2d4068-token

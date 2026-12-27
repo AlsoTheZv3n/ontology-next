@@ -1,5 +1,8 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import com.nexoai.ontology.core.tenant.TenantContext;
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.nexoai.ontology.core.exception.OntologyException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.domain.action.ActionResult;
@@ -24,13 +27,14 @@ public class OntologyMutationResolver {
     private final ObjectMapper objectMapper;
 
     @MutationMapping
+    @PreAuthorize("hasAuthority('actions:execute')")
     public Map<String, Object> executeAction(@Argument String actionType,
                                               @Argument String objectId,
                                               @Argument Object params) {
         UUID objId = objectId != null ? UUID.fromString(objectId) : null;
         JsonNode paramsNode = objectMapper.valueToTree(params);
 
-        ActionResult result = actionEngine.executeAction(actionType, objId, paramsNode, "anonymous");
+        ActionResult result = actionEngine.executeAction(actionType, objId, paramsNode, TenantContext.getCurrentUser());
 
         Map<String, Object> response = new HashMap<>();
         response.put("success", result.isSuccess());
@@ -41,6 +45,7 @@ public class OntologyMutationResolver {
     }
 
     @MutationMapping
+    @PreAuthorize("hasAuthority('objects:write')")
     public Map<String, Object> createObject(@Argument String objectType,
                                              @Argument Object properties) {
         JsonNode propsNode = objectMapper.valueToTree(properties);
@@ -56,11 +61,13 @@ public class OntologyMutationResolver {
     }
 
     @MutationMapping
+    @PreAuthorize("hasAuthority('objects:delete')")
     public boolean deleteObject(@Argument String objectType, @Argument String objectId) {
         return objectService.deleteObject(objectType, UUID.fromString(objectId));
     }
 
     @MutationMapping
+    @PreAuthorize("hasAuthority('actions:manage')")
     public Map<String, Object> registerActionType(@Argument Map<String, Object> input) {
         String apiName = (String) input.get("apiName");
         String displayName = (String) input.get("displayName");
@@ -72,7 +79,7 @@ public class OntologyMutationResolver {
                 .filter(ot -> ot.getApiName().equals(targetObjectType))
                 .findFirst()
                 .map(ot -> ot.getId())
-                .orElseThrow(() -> new RuntimeException("ObjectType not found: " + targetObjectType));
+                .orElseThrow(() -> OntologyException.notFound("ObjectType", targetObjectType));
 
         JsonNode validationRules = objectMapper.valueToTree(input.get("validationRules"));
         JsonNode sideEffects = objectMapper.valueToTree(input.get("sideEffects"));

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import com.nexoai.ontology.core.workflow.WorkflowService;
 import lombok.RequiredArgsConstructor;
@@ -19,12 +20,14 @@ public class WorkflowController {
     private final WorkflowService workflowService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('workflows:read')")
     public ResponseEntity<List<Map<String, Object>>> listWorkflows() {
         UUID tenantId = TenantContext.getTenantId();
         return ResponseEntity.ok(workflowService.listWorkflows(tenantId));
     }
 
     @PostMapping
+    @PreAuthorize("hasAuthority('workflows:manage')")
     public ResponseEntity<Map<String, Object>> createWorkflow(@RequestBody Map<String, Object> request) {
         UUID tenantId = TenantContext.getTenantId();
         String name = (String) request.get("name");
@@ -39,6 +42,7 @@ public class WorkflowController {
     }
 
     @PostMapping("/{id}/trigger")
+    @PreAuthorize("hasAuthority('workflows:manage')")
     public ResponseEntity<Map<String, Object>> triggerWorkflow(@PathVariable UUID id,
                                                                 @RequestBody(required = false) Map<String, Object> request) {
         String triggerData = request != null ? request.toString() : null;
@@ -47,6 +51,7 @@ public class WorkflowController {
     }
 
     @GetMapping("/{id}/runs")
+    @PreAuthorize("hasAuthority('workflows:read')")
     public ResponseEntity<List<Map<String, Object>>> getRunHistory(@PathVariable UUID id) {
         return ResponseEntity.ok(workflowService.getRunHistory(id));
     }

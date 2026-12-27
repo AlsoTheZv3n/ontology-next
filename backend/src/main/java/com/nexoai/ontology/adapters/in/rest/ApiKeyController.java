@@ -1,46 +1,52 @@
 package com.nexoai.ontology.adapters.in.rest;
 
 import com.nexoai.ontology.core.apikey.ApiKeyService;
-import com.nexoai.ontology.core.tenant.TenantContext;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/api-keys")
+@PreAuthorize("hasAuthority('api-keys:manage')")
 @RequiredArgsConstructor
 public class ApiKeyController {
 
-    private final ApiKeyService apiKeyService;
+    private final ApiKeyService apiKeys;
 
+    public record CreateRequest(@NotBlank @Size(max = 255) String name, @NotEmpty List<String> scopes,
+                                OffsetDateTime expiresAt) {}
+
+    /** The secret is returned once and cannot be read again. */
     @PostMapping
-    public ResponseEntity<Map<String, Object>> createKey(@RequestBody Map<String, Object> request) {
-        UUID tenantId = TenantContext.getTenantId();
-        String name = (String) request.get("name");
-        String scopes = request.get("scopes") != null ? request.get("scopes").toString() : null;
-        OffsetDateTime expiresAt = request.get("expiresAt") != null
-                ? OffsetDateTime.parse((String) request.get("expiresAt"))
-                : null;
-
-        Map<String, Object> result = apiKeyService.createKey(tenantId, name, scopes, expiresAt);
-        return ResponseEntity.status(HttpStatus.CREATED).body(result);
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiKeyService.CreatedKey create(@Valid @RequestBody CreateRequest body) {
+        return apiKeys.create(body.name(), body.scopes(), body.expiresAt());
     }
 
     @GetMapping
-    public ResponseEntity<List<Map<String, Object>>> listKeys() {
-        UUID tenantId = TenantContext.getTenantId();
-        return ResponseEntity.ok(apiKeyService.listKeys(tenantId));
+    public List<ApiKeyService.ApiKey> list() {
+        return apiKeys.list();
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> revokeKey(@PathVariable UUID id) {
-        apiKeyService.revokeKey(id);
-        return ResponseEntity.noContent().build();
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void revoke(@PathVariable UUID id) {
+        apiKeys.revoke(id);
     }
 }

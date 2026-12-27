@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.adapters.in.rest.dto.CreatePropertyTypeRequest;
 import com.nexoai.ontology.adapters.in.rest.dto.ObjectTypeResponse.PropertyTypeResponse;
 import com.nexoai.ontology.core.domain.PropertyType;
@@ -21,6 +22,7 @@ public class PropertyTypeController {
     private final ManagePropertyTypeUseCase managePropertyUseCase;
 
     @PostMapping
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<PropertyTypeResponse> addProperty(
             @PathVariable UUID objectTypeId,
             @Valid @RequestBody CreatePropertyTypeRequest request) {
@@ -35,6 +37,7 @@ public class PropertyTypeController {
     }
 
     @DeleteMapping("/{propertyId}")
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<Void> removeProperty(
             @PathVariable UUID objectTypeId,
             @PathVariable UUID propertyId) {

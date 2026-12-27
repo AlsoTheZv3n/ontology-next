@@ -1,16 +1,15 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.service.object.OntologyObjectService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.*;
 
@@ -23,8 +22,6 @@ public class N8nInboundController {
     private final OntologyObjectService objectService;
     private final ObjectMapper objectMapper;
 
-    @Value("${nexo.n8n.webhook-secret:nexo-n8n-secret}")
-    private String webhookSecret;
 
     /**
      * n8n creates or upserts a single object in the ontology.
@@ -32,12 +29,10 @@ public class N8nInboundController {
      * an existing object with that externalId before creating a new one (Fix 10b).
      */
     @PostMapping("/objects/{objectType}")
+    @PreAuthorize("hasAuthority('objects:write')")
     public ResponseEntity<Map<String, Object>> createObjectFromN8n(
             @PathVariable String objectType,
-            @RequestBody Map<String, Object> properties,
-            @RequestHeader(value = "X-N8N-Webhook-Secret", required = false) String secret) {
-
-        validateWebhookSecret(secret);
+            @RequestBody Map<String, Object> properties) {
 
         // Fix 10b: Check for externalId in payload for upsert
         String externalId = properties.get("externalId") != null
@@ -79,12 +74,10 @@ public class N8nInboundController {
      * n8n sends a callback after workflow completion to update object properties.
      */
     @PostMapping("/callback/{objectId}")
+    @PreAuthorize("hasAuthority('objects:write')")
     public ResponseEntity<Void> handleN8nCallback(
             @PathVariable UUID objectId,
-            @RequestBody Map<String, Object> payload,
-            @RequestHeader(value = "X-N8N-Webhook-Secret", required = false) String secret) {
-
-        validateWebhookSecret(secret);
+            @RequestBody Map<String, Object> payload) {
 
         @SuppressWarnings("unchecked")
         Map<String, Object> updatedProperties = (Map<String, Object>) payload.get("updatedProperties");
@@ -101,12 +94,10 @@ public class N8nInboundController {
      * n8n sends a bulk of objects for upsert (e.g. after scraping/ETL).
      */
     @PostMapping("/bulk/{objectType}")
+    @PreAuthorize("hasAuthority('objects:write')")
     public ResponseEntity<Map<String, Object>> bulkImportFromN8n(
             @PathVariable String objectType,
-            @RequestBody List<Map<String, Object>> records,
-            @RequestHeader(value = "X-N8N-Webhook-Secret", required = false) String secret) {
-
-        validateWebhookSecret(secret);
+            @RequestBody List<Map<String, Object>> records) {
 
         int created = 0, failed = 0;
         for (Map<String, Object> record : records) {
@@ -126,11 +117,5 @@ public class N8nInboundController {
                 "updated", 0,
                 "failed", failed
         ));
-    }
-
-    private void validateWebhookSecret(String secret) {
-        if (secret == null || !webhookSecret.equals(secret)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid webhook secret");
-        }
     }
 }

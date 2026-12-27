@@ -1,104 +1,87 @@
 package com.nexoai.ontology.adapters.in.rest.auth;
 
-import com.nexoai.ontology.adapters.out.persistence.entity.TenantEntity;
-import com.nexoai.ontology.adapters.out.persistence.entity.TenantUserEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaTenantRepository;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaTenantUserRepository;
-import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.billing.UsageMeteringService;
+import com.nexoai.ontology.core.identity.PlatformService;
+import com.nexoai.ontology.core.identity.TenantService;
+import com.nexoai.ontology.core.tenant.TenantContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+/** Operation of the installation. Requires a platform token, which no tenant user can obtain. */
 @RestController
-@RequestMapping("/api/admin")
 @RequiredArgsConstructor
 public class AdminController {
 
-    private final JpaTenantRepository tenantRepository;
-    private final JpaTenantUserRepository userRepository;
-    private final JdbcTemplate jdbcTemplate;
+    private static final String PLATFORM = "hasAuthority('platform:admin')";
 
-    @GetMapping("/tenants")
-    public ResponseEntity<List<TenantEntity>> getAllTenants() {
-        return ResponseEntity.ok(tenantRepository.findAll());
+    private final PlatformService platform;
+    private final TenantService tenants;
+    private final UsageMeteringService metering;
+
+    public record PlatformLogin(@NotBlank String email, @NotBlank String password) {}
+
+    public record CreateWorkspace(@NotBlank String slug, @NotBlank String name, @NotBlank String plan,
+                                  @NotBlank @Email String ownerEmail) {}
+
+    public record ChangePlan(@NotBlank String plan) {}
+
+    public record ChangeStatus(@NotNull Boolean active) {}
+
+    @PostMapping("/api/platform/auth/login")
+    @PreAuthorize("permitAll()")
+    public PlatformService.PlatformSession login(@Valid @RequestBody PlatformLogin body, HttpServletRequest request) {
+        return platform.login(body.email(), body.password(), request.getRemoteAddr());
     }
 
-    @PostMapping("/tenants")
-    public ResponseEntity<TenantEntity> createTenant(@RequestBody Map<String, Object> request) {
-        String apiName = (String) request.get("apiName");
-        String displayName = (String) request.get("displayName");
-        String plan = request.getOrDefault("plan", "FREE").toString();
-
-        if (tenantRepository.existsByApiName(apiName)) {
-            throw new OntologyException("Tenant already exists: " + apiName);
-        }
-
-        TenantEntity tenant = tenantRepository.save(TenantEntity.builder()
-                .apiName(apiName)
-                .displayName(displayName)
-                .plan(plan)
-                .build());
-
-        return ResponseEntity.status(HttpStatus.CREATED).body(tenant);
+    @GetMapping("/api/admin/tenants")
+    @PreAuthorize(PLATFORM)
+    public List<TenantService.Tenant> list() {
+        return tenants.all();
     }
 
-    @GetMapping("/tenants/{id}/stats")
-    public ResponseEntity<Map<String, Object>> getTenantStats(@PathVariable UUID id) {
-        TenantEntity tenant = tenantRepository.findById(id)
-                .orElseThrow(() -> new OntologyException("Tenant not found"));
-
-        String tid = id.toString();
-        Long objectTypes = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM object_types WHERE tenant_id = ?::uuid", Long.class, tid);
-        Long objects = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM ontology_objects WHERE tenant_id = ?::uuid", Long.class, tid);
-        Long connectors = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM data_source_definitions WHERE tenant_id = ?::uuid", Long.class, tid);
-        Long actions = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM action_log WHERE tenant_id = ?::uuid", Long.class, tid);
-        Long users = (long) userRepository.findByTenantId(id).size();
-
-        return ResponseEntity.ok(Map.of(
-                "tenant", tenant,
-                "stats", Map.of(
-                        "objectTypes", Map.of("current", objectTypes, "max", tenant.getMaxObjectTypes()),
-                        "objects", Map.of("current", objects, "max", tenant.getMaxObjects()),
-                        "connectors", Map.of("current", connectors, "max", tenant.getMaxConnectors()),
-                        "actions", actions,
-                        "users", users
-                )
-        ));
+    @PostMapping("/api/admin/tenants")
+    @PreAuthorize(PLATFORM)
+    @ResponseStatus(HttpStatus.CREATED)
+    public PlatformService.NewWorkspace create(@Valid @RequestBody CreateWorkspace body) {
+        return platform.createWorkspace(body.slug(), body.name(), body.plan(), body.ownerEmail());
     }
 
-    @PutMapping("/tenants/{id}/plan")
-    public ResponseEntity<TenantEntity> updatePlan(@PathVariable UUID id, @RequestBody Map<String, Object> request) {
-        TenantEntity tenant = tenantRepository.findById(id)
-                .orElseThrow(() -> new OntologyException("Tenant not found"));
-
-        String plan = (String) request.get("plan");
-        tenant.setPlan(plan);
-
-        // Update limits based on plan
-        switch (plan) {
-            case "FREE" -> { tenant.setMaxObjectTypes(10); tenant.setMaxObjects(10000); tenant.setMaxConnectors(3); }
-            case "STARTER" -> { tenant.setMaxObjectTypes(50); tenant.setMaxObjects(100000); tenant.setMaxConnectors(10); }
-            case "PRO" -> { tenant.setMaxObjectTypes(200); tenant.setMaxObjects(1000000); tenant.setMaxConnectors(50); }
-            case "ENTERPRISE" -> { tenant.setMaxObjectTypes(1000); tenant.setMaxObjects(10000000); tenant.setMaxConnectors(500); }
-        }
-
-        return ResponseEntity.ok(tenantRepository.save(tenant));
+    @GetMapping("/api/admin/tenants/{id}/usage")
+    @PreAuthorize(PLATFORM)
+    public Map<String, Object> usage(@PathVariable UUID id) {
+        TenantService.Tenant tenant = tenants.byId(id);
+        return Map.of("tenant", tenant, "current", tenants.usage(id),
+                "events", TenantContext.callAs(id, "system:usage", () -> metering.getUsageSummary(id)));
     }
 
-    @DeleteMapping("/tenants/{id}")
-    public ResponseEntity<Void> deactivateTenant(@PathVariable UUID id) {
-        TenantEntity tenant = tenantRepository.findById(id)
-                .orElseThrow(() -> new OntologyException("Tenant not found"));
-        tenant.setActive(false);
-        tenantRepository.save(tenant);
-        return ResponseEntity.noContent().build();
+    @PutMapping("/api/admin/tenants/{id}/plan")
+    @PreAuthorize(PLATFORM)
+    public TenantService.Tenant changePlan(@PathVariable UUID id, @Valid @RequestBody ChangePlan body) {
+        tenants.byId(id);
+        return tenants.changePlan(id, body.plan());
+    }
+
+    @PutMapping("/api/admin/tenants/{id}/status")
+    @PreAuthorize(PLATFORM)
+    public TenantService.Tenant changeStatus(@PathVariable UUID id, @Valid @RequestBody ChangeStatus body) {
+        tenants.byId(id);
+        return tenants.setActive(id, body.active());
     }
 }

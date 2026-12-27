@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.adapters.in.rest.dto.CreateLinkTypeRequest;
 import com.nexoai.ontology.adapters.in.rest.dto.LinkTypeResponse;
 import com.nexoai.ontology.core.domain.LinkType;
@@ -22,6 +23,7 @@ public class LinkTypeController {
     private final ManageLinkTypeUseCase manageLinkUseCase;
 
     @PostMapping
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<LinkTypeResponse> create(@Valid @RequestBody CreateLinkTypeRequest request) {
         CreateLinkTypeCommand command = new CreateLinkTypeCommand(
                 request.apiName(), request.displayName(),
@@ -33,6 +35,7 @@ public class LinkTypeController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('schema:read')")
     public ResponseEntity<List<LinkTypeResponse>> getAll() {
         List<LinkTypeResponse> response = manageLinkUseCase.getAllLinkTypes().stream()
                 .map(LinkTypeResponse::from)
@@ -41,6 +44,7 @@ public class LinkTypeController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<Void> delete(@PathVariable UUID id) {
         manageLinkUseCase.deleteLinkType(id);
         return ResponseEntity.noContent().build();

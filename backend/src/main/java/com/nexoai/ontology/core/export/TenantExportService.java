@@ -101,7 +101,7 @@ public class TenantExportService {
             return jdbcTemplate.queryForMap(
                     "SELECT * FROM data_export_jobs WHERE id = ?::uuid", jobId.toString());
         } catch (Exception e) {
-            throw new OntologyException("Export job not found: " + jobId);
+            throw OntologyException.notFound("Export job", jobId);
         }
     }
 
@@ -116,7 +116,7 @@ public class TenantExportService {
         } catch (OntologyException e) {
             throw e;
         } catch (Exception e) {
-            throw new OntologyException("Export job not found: " + jobId);
+            throw OntologyException.notFound("Export job", jobId);
         }
     }
 }

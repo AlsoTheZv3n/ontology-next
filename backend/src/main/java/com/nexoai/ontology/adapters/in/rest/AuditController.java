@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.audit.AuditEventService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -21,6 +22,7 @@ public class AuditController {
     private final AuditEventService auditEventService;
 
     @GetMapping
+    @PreAuthorize("hasAuthority('audit:read')")
     public ResponseEntity<List<Map<String, Object>>> query(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) OffsetDateTime from,
@@ -31,6 +33,7 @@ public class AuditController {
     }
 
     @GetMapping("/export")
+    @PreAuthorize("hasAuthority('audit:read')")
     public ResponseEntity<String> exportCsv(
             @RequestParam(required = false) OffsetDateTime from,
             @RequestParam(required = false) OffsetDateTime to) {
@@ -40,14 +43,5 @@ public class AuditController {
                 .contentType(MediaType.parseMediaType("text/csv"))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"audit-export.csv\"")
                 .body(csv);
-    }
-
-    @DeleteMapping("/gdpr/erase/{email}")
-    public ResponseEntity<Map<String, Object>> gdprErase(@PathVariable String email) {
-        UUID tenantId = TenantContext.getTenantId();
-        int count = auditEventService.gdprErase(tenantId, email);
-        return ResponseEntity.ok(Map.of(
-                "email", email,
-                "anonymizedRecords", count));
     }
 }

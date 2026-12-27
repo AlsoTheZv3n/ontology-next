@@ -1,5 +1,6 @@
 package com.nexoai.ontology.core.agent;
 
+import com.nexoai.ontology.core.exception.OntologyException;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.*;
 import com.nexoai.ontology.adapters.out.persistence.repository.*;
@@ -110,10 +111,8 @@ public class AgentSessionService {
 
         // Fix 10f: broadcast when there are pending approvals
         if (!pendingApprovals.isEmpty()) {
-            wsPublisher.broadcastChange(ObjectChangeEvent.builder()
-                    .operation("PENDING_APPROVAL")
-                    .timestamp(Instant.now())
-                    .build());
+            wsPublisher.publish(TenantContext.getTenantId(),
+                    ObjectChangeEvent.of("PENDING_APPROVAL", null, null));
         }
 
         Map<String, Object> response = new LinkedHashMap<>();
@@ -128,7 +127,7 @@ public class AgentSessionService {
 
     public Map<String, Object> confirmAction(UUID sessionId, UUID approvalId, boolean approved) {
         var approval = approvalRepository.findById(approvalId)
-                .orElseThrow(() -> new RuntimeException("Approval not found"));
+                .orElseThrow(() -> OntologyException.notFound("Approval", approvalId));
 
         if (approved) {
             approval.setStatus("APPROVED");

@@ -31,7 +31,7 @@ public class SemanticSearchService {
                 .filter(ot -> ot.getApiName().equals(objectType))
                 .findFirst()
                 .map(ot -> ot.getId())
-                .orElseThrow(() -> new OntologyException("ObjectType not found: " + objectType));
+                .orElseThrow(() -> OntologyException.notFound("ObjectType", objectType));
 
         // 3. pgvector Nearest-Neighbor Search via parameterized JDBC (Fix 09)
         String embeddingStr = arrayToVectorString(queryEmbedding);

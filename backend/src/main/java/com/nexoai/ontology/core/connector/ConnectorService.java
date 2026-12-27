@@ -42,7 +42,7 @@ public class ConnectorService {
                 .filter(ot -> ot.getApiName().equals(targetObjectType))
                 .findFirst()
                 .map(ot -> ot.getId())
-                .orElseThrow(() -> new OntologyException("ObjectType not found: " + targetObjectType));
+                .orElseThrow(() -> OntologyException.notFound("ObjectType", targetObjectType));
 
         DataSourceDefinitionEntity entity = DataSourceDefinitionEntity.builder()
                 .apiName(apiName)
@@ -65,7 +65,7 @@ public class ConnectorService {
     @Transactional(readOnly = true)
     public DataSourceDefinitionEntity getDataSource(UUID id) {
         return dataSourceRepository.findById(id)
-                .orElseThrow(() -> new OntologyException("DataSource not found: " + id));
+                .orElseThrow(() -> OntologyException.notFound("DataSource", id));
     }
 
     public DataSourceDefinitionEntity updateDataSource(UUID id, JsonNode config,

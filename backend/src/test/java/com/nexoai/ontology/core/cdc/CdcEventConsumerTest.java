@@ -1,5 +1,7 @@
 package com.nexoai.ontology.core.cdc;
 
+import com.nexoai.ontology.core.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.DataSourceDefinitionEntity;
@@ -28,6 +30,8 @@ import static org.mockito.Mockito.*;
  * Invokes processEvent() directly with simulated Debezium payloads.
  */
 class CdcEventConsumerTest {
+
+    private static final UUID TENANT = UUID.randomUUID();
 
     private JpaDataSourceRepository dataSourceRepo;
     private JpaOntologyObjectRepository objectRepo;
@@ -61,11 +65,17 @@ class CdcEventConsumerTest {
                 mock(com.nexoai.ontology.core.lineage.LineageService.class)
         );
 
+        TenantContext.set(TENANT, "test", null);
         dsId = UUID.randomUUID();
         objectTypeId = UUID.randomUUID();
         ds = DataSourceDefinitionEntity.builder()
                 .id(dsId).objectTypeId(objectTypeId)
                 .sourceTable("customers").build();
+    }
+
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
     }
 
     @Test
@@ -81,7 +91,7 @@ class CdcEventConsumerTest {
         assertThat(cap.getValue().getExternalId()).isEqualTo("42");
         assertThat(cap.getValue().getObjectTypeId()).isEqualTo(objectTypeId);
         assertThat(cap.getValue().getDataSourceId()).isEqualTo(dsId);
-        verify(wsPublisher).broadcastChange(any());
+        verify(wsPublisher).publish(eq(TENANT), any());
     }
 
     @Test
@@ -124,7 +134,7 @@ class CdcEventConsumerTest {
         consumer.processEvent("c", "orphans", payload, System.currentTimeMillis());
 
         verifyNoInteractions(objectRepo);
-        verify(wsPublisher).broadcastChange(any());
+        verify(wsPublisher).publish(eq(TENANT), any());
     }
 
     @Test

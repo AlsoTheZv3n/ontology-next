@@ -1,5 +1,7 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import org.springframework.security.access.prepost.PreAuthorize;
+import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.adapters.out.persistence.mapper.ObjectTypeMapper;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectTypeRepository;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaLinkTypeRepository;
@@ -27,6 +29,7 @@ public class OntologyQueryResolver {
     private final AuditService auditService;
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('objects:read')")
     public Map<String, Object> searchObjects(@Argument String objectType,
                                               @Argument Map<String, Object> filter,
                                               @Argument Map<String, Object> pagination) {
@@ -47,12 +50,14 @@ public class OntologyQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('objects:read')")
     public Map<String, Object> getObject(@Argument String id) {
         OntologyObject obj = objectService.getObject(UUID.fromString(id));
         return objectToMap(obj);
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('objects:read')")
     public List<Map<String, Object>> traverseLinks(@Argument String objectId,
                                                      @Argument String linkType,
                                                      @Argument Integer depth) {
@@ -62,15 +67,17 @@ public class OntologyQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('schema:read')")
     public Map<String, Object> getObjectType(@Argument String apiName) {
         var entity = objectTypeRepository.findByIsActiveTrue().stream()
                 .filter(ot -> ot.getApiName().equals(apiName))
                 .findFirst()
-                .orElseThrow(() -> new RuntimeException("ObjectType not found: " + apiName));
+                .orElseThrow(() -> OntologyException.notFound("ObjectType", apiName));
         return objectTypeSchemaToMap(entity);
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('schema:read')")
     public List<Map<String, Object>> getAllObjectTypes() {
         return objectTypeRepository.findByIsActiveTrue().stream()
                 .map(this::objectTypeSchemaToMap)
@@ -78,6 +85,7 @@ public class OntologyQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('schema:read')")
     public List<Map<String, Object>> getLinkTypes(@Argument String sourceObjectType) {
         var allLinks = linkTypeRepository.findAll();
         return allLinks.stream()
@@ -100,6 +108,7 @@ public class OntologyQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('actions:read')")
     public List<Map<String, Object>> getActionLog(@Argument String objectId, @Argument Integer limit) {
         UUID objId = objectId != null ? UUID.fromString(objectId) : null;
         int lim = limit != null ? limit : 50;
@@ -120,6 +129,7 @@ public class OntologyQueryResolver {
     }
 
     @QueryMapping
+    @PreAuthorize("hasAuthority('actions:read')")
     public List<Map<String, Object>> getActionTypes(@Argument String objectType) {
         UUID typeId = null;
         if (objectType != null) {
@@ -148,6 +158,7 @@ public class OntologyQueryResolver {
     }
 
     @SchemaMapping(typeName = "OntologyObject", field = "linkedObjects")
+    @PreAuthorize("hasAuthority('objects:read')")
     public List<Map<String, Object>> linkedObjects(Map<String, Object> source,
                                                      @Argument String linkType) {
         UUID objectId = UUID.fromString(source.get("id").toString());

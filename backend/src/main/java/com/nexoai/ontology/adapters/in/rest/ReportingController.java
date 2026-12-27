@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.reporting.ReportingService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ public class ReportingController {
     private final ReportingService reportingService;
 
     @PostMapping("/api/v1/reporting/aggregate")
+    @PreAuthorize("hasAuthority('objects:read')")
     public ResponseEntity<Map<String, Object>> aggregate(@RequestBody Map<String, Object> request) {
         UUID tenantId = TenantContext.getTenantId();
         String objectType = (String) request.get("objectType");
@@ -29,12 +31,14 @@ public class ReportingController {
     }
 
     @GetMapping("/api/v1/dashboards")
+    @PreAuthorize("hasAuthority('reports:read')")
     public ResponseEntity<List<Map<String, Object>>> listDashboards() {
         UUID tenantId = TenantContext.getTenantId();
         return ResponseEntity.ok(reportingService.getDashboards(tenantId));
     }
 
     @PostMapping("/api/v1/dashboards")
+    @PreAuthorize("hasAuthority('reports:write')")
     public ResponseEntity<Map<String, Object>> saveDashboard(@RequestBody Map<String, Object> request) {
         UUID tenantId = TenantContext.getTenantId();
         String name = (String) request.get("name");
@@ -47,6 +51,7 @@ public class ReportingController {
     }
 
     @GetMapping("/api/v1/dashboards/{id}")
+    @PreAuthorize("hasAuthority('reports:read')")
     public ResponseEntity<Map<String, Object>> getDashboard(@PathVariable UUID id) {
         return ResponseEntity.ok(reportingService.getDashboard(id));
     }

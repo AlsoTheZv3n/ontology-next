@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.adapters.in.rest.dto.*;
 import com.nexoai.ontology.core.domain.ObjectType;
 import com.nexoai.ontology.core.domain.ports.in.*;
@@ -25,6 +26,7 @@ public class ObjectTypeController {
     private final QueryObjectTypeUseCase queryUseCase;
 
     @PostMapping
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<ObjectTypeResponse> create(@Valid @RequestBody CreateObjectTypeRequest request) {
         List<PropertyTypeCommand> props = request.properties() != null
                 ? request.properties().stream()
@@ -44,6 +46,7 @@ public class ObjectTypeController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAuthority('schema:read')")
     public ResponseEntity<List<ObjectTypeResponse>> getAll() {
         List<ObjectTypeResponse> response = queryUseCase.getAllObjectTypes().stream()
                 .map(ObjectTypeResponse::from)
@@ -52,12 +55,14 @@ public class ObjectTypeController {
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAuthority('schema:read')")
     public ResponseEntity<ObjectTypeResponse> getById(@PathVariable UUID id) {
         ObjectType objectType = queryUseCase.getObjectType(id);
         return ResponseEntity.ok(ObjectTypeResponse.from(objectType));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<ObjectTypeResponse> update(@PathVariable UUID id,
                                                       @Valid @RequestBody UpdateObjectTypeRequest request) {
         UpdateObjectTypeCommand command = new UpdateObjectTypeCommand(
@@ -67,6 +72,7 @@ public class ObjectTypeController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAuthority('schema:write')")
     public ResponseEntity<Void> deactivate(@PathVariable UUID id) {
         updateUseCase.deactivateObjectType(id);
         return ResponseEntity.noContent().build();
