@@ -28,12 +28,13 @@ public class LineageService {
 
     private final JdbcTemplate jdbc;
 
-    /** @param property null for all properties */
+    /** Includes what was said about objects that were merged into this one. @param property null for all properties */
     public List<Entry> of(UUID objectId, String property) {
         if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM ontology_objects WHERE id = ?)", Boolean.class, objectId))) {
             throw OntologyException.notFound("Object", objectId);
         }
-        return jdbc.query("SELECT * FROM property_lineage WHERE object_id = ? AND (?::text IS NULL OR property_name = ?) ORDER BY changed_at DESC, id LIMIT " + MAX,
+        return jdbc.query("WITH RECURSIVE same(id) AS (SELECT ?::uuid UNION SELECT o.id FROM ontology_objects o JOIN same s ON o.merged_into = s.id)"
+                        + " SELECT * FROM property_lineage WHERE object_id IN (SELECT id FROM same) AND (?::text IS NULL OR property_name = ?) ORDER BY changed_at DESC, id LIMIT " + MAX,
                 (rs, i) -> new Entry(rs.getObject("id", UUID.class), rs.getString("property_name"), rs.getString("old_value"), rs.getString("new_value"),
                         SourceType.valueOf(rs.getString("source_type")), rs.getString("source_id"), rs.getString("source_name"), rs.getString("changed_by"),
                         rs.getObject("changed_at", OffsetDateTime.class).toInstant()), objectId, property, property);

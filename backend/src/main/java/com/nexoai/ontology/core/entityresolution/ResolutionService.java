@@ -59,25 +59,54 @@ public class ResolutionService {
     private final AuditEventService audit;
     private final NotificationService notifications;
 
-    /** Queues a pair for review unless it was already decided. */
-    void propose(OntologyObject subject, Candidate candidate) {
+    /** Nobody reviews more by hand. Later scans add pairs when others are decided. */
+    private static final int MAX_PENDING = 1_000;
+
+    /** Queues a pair for review unless it was already decided. Returns whether there is something new to look at. */
+    boolean propose(OntologyObject subject, Candidate candidate) {
         // Stored in a fixed order, so that a pair exists once whichever object was looked at first
         boolean ordered = subject.getId().toString().compareTo(candidate.objectId().toString()) < 0;
         int changed = jdbc.update("""
                 INSERT INTO resolution_decisions (tenant_id, object_type_id, candidate_a_id, candidate_b_id, match_type,
                                                   confidence, features)
-                VALUES (current_tenant_id(), ?, ?, ?, ?, ?, ?::jsonb)
+                SELECT current_tenant_id(), ?, ?, ?, ?, ?, ?::jsonb
+                 WHERE (SELECT count(*) FROM (SELECT 1 FROM resolution_decisions WHERE object_type_id = ? AND status = 'PENDING' LIMIT ?) p) < ?
                 ON CONFLICT (tenant_id, candidate_a_id, candidate_b_id) DO UPDATE
                    SET confidence = excluded.confidence, match_type = excluded.match_type, features = excluded.features
                  WHERE resolution_decisions.status = 'PENDING'
                 """, subject.getObjectTypeId(), ordered ? subject.getId() : candidate.objectId(),
                 ordered ? candidate.objectId() : subject.getId(), candidate.matchType().name(), candidate.confidence(),
-                mapper.writeValueAsString(candidate.features()));
-        // One message until someone has read it, however many pairs there are
-        if (changed > 0) {
-            notifications.notifyHolders(Permission.QUALITY_MANAGE, null, EventType.REVIEW_QUEUE, Map.of("objectType", subject.getObjectTypeName()),
-                    "/duplicates", "review:" + subject.getObjectTypeId());
-        }
+                mapper.writeValueAsString(candidate.features()), subject.getObjectTypeId(), MAX_PENDING, MAX_PENDING);
+        return changed > 0;
+    }
+
+    /** One message until someone has read it, however many pairs there are. */
+    void announce(String objectType) {
+        notifications.notifyHolders(Permission.QUALITY_MANAGE, null, EventType.REVIEW_QUEUE, Map.of("objectType", objectType), "/duplicates", "review:" + objectType);
+    }
+
+    /**
+     * Merges a pair that the rules of the type consider certain. It can be undone like any other.
+     *
+     * @return false if a person decided that the two are different, or one of them no longer exists
+     */
+    boolean merge(OntologyObject subject, Candidate candidate) {
+        Map<UUID, OntologyObject> both = objects.byIds(List.of(subject.getId(), candidate.objectId()));
+        if (both.size() < 2) return false;
+        boolean ordered = subject.getId().toString().compareTo(candidate.objectId().toString()) < 0;
+        UUID a = ordered ? subject.getId() : candidate.objectId(), b = ordered ? candidate.objectId() : subject.getId();
+        List<UUID> decision = jdbc.queryForList("""
+                INSERT INTO resolution_decisions (tenant_id, object_type_id, candidate_a_id, candidate_b_id, match_type, confidence, features)
+                VALUES (current_tenant_id(), ?, ?, ?, ?, ?, ?::jsonb)
+                ON CONFLICT (tenant_id, candidate_a_id, candidate_b_id) DO UPDATE
+                   SET confidence = excluded.confidence, match_type = excluded.match_type, features = excluded.features
+                 WHERE resolution_decisions.status = 'PENDING'
+                RETURNING id
+                """, UUID.class, subject.getObjectTypeId(), a, b, candidate.matchType().name(), candidate.confidence(), mapper.writeValueAsString(candidate.features()));
+        if (decision.isEmpty()) return false;
+        UUID winner = approve(decision.getFirst(), null).winnerId();
+        jobs.enqueue(ObjectWriter.RESOLVE_JOB, Map.of("ids", List.of(winner)));
+        return true;
     }
 
     /** Checks all objects of a type in the background. Returns their number. */

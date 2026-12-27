@@ -316,7 +316,7 @@ class OntologyRegistryServiceTest {
 
             var command = new CreateLinkTypeCommand(
                     "customer_orders", "Kundenbestellungen",
-                    CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null);
+                    CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null, null);
 
             LinkType result = service.createLinkType(command);
 
@@ -332,7 +332,7 @@ class OntologyRegistryServiceTest {
             when(objectTypeRepository.findById(unknownId)).thenReturn(Optional.empty());
 
             var command = new CreateLinkTypeCommand(
-                    "bad_link", "Bad", unknownId, ORDER_ID, Cardinality.ONE_TO_ONE, null);
+                    "bad_link", "Bad", unknownId, ORDER_ID, Cardinality.ONE_TO_ONE, null, null);
 
             assertThatThrownBy(() -> service.createLinkType(command))
                     .isInstanceOf(ObjectTypeNotFoundException.class);
@@ -343,7 +343,7 @@ class OntologyRegistryServiceTest {
             when(linkTypeRepository.existsByApiName("customer_orders")).thenReturn(true);
 
             var command = new CreateLinkTypeCommand(
-                    "customer_orders", "Dup", CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null);
+                    "customer_orders", "Dup", CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null, null);
 
             assertThatThrownBy(() -> service.createLinkType(command))
                     .isInstanceOf(DuplicateApiNameException.class);

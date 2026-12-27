@@ -56,8 +56,8 @@ public class OntologyMutationResolver {
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:write')")
-    public LinkService.Link createLink(@Argument String linkType, @Argument UUID sourceId, @Argument UUID targetId) {
-        return links.create(linkType, sourceId, targetId, ChangeSource.USER);
+    public LinkService.Link createLink(@Argument String linkType, @Argument UUID sourceId, @Argument UUID targetId, @Argument Map<String, Object> properties) {
+        return links.create(linkType, sourceId, targetId, properties == null ? null : input.json(properties), ChangeSource.USER);
     }
 
     @MutationMapping

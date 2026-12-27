@@ -8,6 +8,7 @@ import com.nexoai.ontology.core.jobs.JobQueue;
 import com.nexoai.ontology.core.ml.EmbeddingService;
 import com.nexoai.ontology.core.object.ChangeRecorder.Change;
 import com.nexoai.ontology.core.object.ChangeRecorder.Operation;
+import com.nexoai.ontology.core.object.Survivorship.Statement;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
@@ -35,6 +36,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -52,7 +54,7 @@ import java.util.UUID;
 public class ObjectWriter {
 
     public static final String EMBED_JOB = "EMBED";
-    public static final String RESOLVE_JOB = "RESOLVE";
+    public static final String RESOLVE_JOB = JobQueue.RESOLVE;
 
     /** One record of a source, identified by its id there. */
     public record SourceRecord(String externalId, JsonNode properties) {}
@@ -69,6 +71,7 @@ public class ObjectWriter {
     private final ObjectStore store;
     private final ChangeRecorder recorder;
     private final LinkService links;
+    private final Survivorship survivorship;
     private final PlanLimits limits;
     private final JobQueue jobs;
     private final JdbcTemplate jdbc;
@@ -187,7 +190,8 @@ public class ObjectWriter {
         Instant now = now();
         Map<String, SourceRow> known = sourceRows(type.id(), dataSourceId, records);
         Map<UUID, OntologyObject> objects = store.byIdsForUpdate(known.values().stream().map(SourceRow::objectId).toList());
-        Map<UUID, List<PriorityRow>> others = higherPriority(objects.keySet(), dataSourceId);
+        Map<UUID, List<Statement>> statements = survivorship.statements(objects.keySet());
+        Statement own = survivorship.own(dataSourceId);
 
         UUID[] ids = new UUID[records.size()];
         List<Rejection> rejected = new ArrayList<>();
@@ -226,7 +230,8 @@ public class ObjectWriter {
                 continue;
             }
             JsonNode change = current == null ? state
-                    : withoutOverridden(difference(row.properties(), state), others.get(current.getId()));
+                    : survivorship.change(type, row.properties(), state, own, statements.getOrDefault(current.getId(), List.of()).stream()
+                            .filter(s -> !Objects.equals(s.dataSourceId(), dataSourceId)).toList());
             PropertyValidator.Result result = apply(type,
                     current == null ? null : (ObjectNode) current.getProperties(), change, lenient);
             if (!result.valid()) {
@@ -279,18 +284,6 @@ public class ObjectWriter {
         return new UpsertResult(created, written - created, unchanged, result, rejected);
     }
 
-    /** What changed at the source, so that edits made here survive until the source changes the same property. */
-    private JsonNode difference(JsonNode before, JsonNode after) {
-        ObjectNode change = mapper.createObjectNode();
-        after.properties().forEach(e -> {
-            if (!e.getValue().equals(before.get(e.getKey()))) change.set(e.getKey(), e.getValue());
-        });
-        before.propertyNames().forEach(name -> {
-            if (!after.has(name)) change.putNull(name);
-        });
-        return change;
-    }
-
     private static Map<String, UUID> newExternalIds(List<Object[]> newSources) {
         Map<String, UUID> ids = new LinkedHashMap<>();
         newSources.forEach(row -> ids.put((String) row[3], (UUID) row[0]));
@@ -329,36 +322,9 @@ public class ObjectWriter {
         return rows;
     }
 
-    private record PriorityRow(JsonNode properties) {}
-
-    /** Records of other sources that win over {@code dataSourceId} where both have a value. */
-    private Map<UUID, List<PriorityRow>> higherPriority(Collection<UUID> objectIds, UUID dataSourceId) {
-        Map<UUID, List<PriorityRow>> rows = new HashMap<>();
-        if (objectIds.isEmpty() || dataSourceId == null) return rows;
-        jdbc.query("""
-                SELECT s.object_id, s.properties FROM object_sources s
-                  JOIN data_source_definitions other ON other.id = s.data_source_id
-                  JOIN data_source_definitions own ON own.id = ?
-                 WHERE s.object_id = ANY(?) AND other.priority < own.priority
-                """, rs -> {
-            rows.computeIfAbsent(rs.getObject(1, UUID.class), k -> new ArrayList<>())
-                    .add(new PriorityRow(mapper.readTree(rs.getString(2))));
-        }, dataSourceId, objectIds.toArray(UUID[]::new));
-        return rows;
-    }
-
-    private static JsonNode withoutOverridden(JsonNode properties, List<PriorityRow> others) {
-        if (others == null || !properties.isObject()) return properties;
-        ObjectNode remaining = ((ObjectNode) properties).deepCopy();
-        others.forEach(o -> o.properties().properties().forEach(e -> {
-            if (!e.getValue().isNull()) remaining.remove(e.getKey());
-        }));
-        return remaining;
-    }
-
     /**
-     * Merges {@code loserId} into {@code winnerId}: the winner keeps its values and takes over what it
-     * lacks, along with links, source records and comments. The id of the loser leads to the winner.
+     * Merges {@code loserId} into {@code winnerId}: {@link Survivorship} decides which values
+     * remain. Links, source records and comments move, and the id of the loser leads to the winner.
      *
      * @return what was moved, for {@link #unmerge}
      */
@@ -372,8 +338,12 @@ public class ObjectWriter {
             throw new OntologyException(ErrorCode.CONFLICT, "Objects of different types cannot be merged");
         }
         TypeDefinition type = schema.type(winner.getObjectTypeId());
+        Map<UUID, List<Statement>> statements = survivorship.statements(both.keySet());
+        ObjectNode combined = survivorship.combine(type, (ObjectNode) winner.getProperties(), statements.getOrDefault(winnerId, List.of()),
+                (ObjectNode) loser.getProperties(), statements.getOrDefault(loserId, List.of()));
         ObjectNode moved = mapper.createObjectNode();
         moved.set("winnerProperties", winner.getProperties());
+        moved.set("mergedProperties", combined);
         moved.set("links", mapper.valueToTree(links.move(loserId, winnerId)));
         moved.set("sources", mapper.valueToTree(jdbc.queryForList(
                 "UPDATE object_sources SET object_id = ? WHERE object_id = ? RETURNING id", UUID.class, winnerId, loserId)));
@@ -387,10 +357,6 @@ public class ObjectWriter {
                 """, now.atOffset(ZoneOffset.UTC), winnerId, now.atOffset(ZoneOffset.UTC),
                 TenantContext.getCurrentUser(), now.atOffset(ZoneOffset.UTC), loserId);
         List<Change> changes = new ArrayList<>(List.of(new Change(Operation.DELETE, loser, null)));
-        ObjectNode combined = ((ObjectNode) winner.getProperties()).deepCopy();
-        loser.getProperties().properties().forEach(e -> {
-            if (!combined.has(e.getKey())) combined.set(e.getKey(), e.getValue());
-        });
         if (!combined.equals(winner.getProperties())) {
             Change change = new Change(Operation.UPDATE, winner, nextVersion(type, winner, combined, now));
             writeRows(type, List.of(change), now);
@@ -416,9 +382,11 @@ public class ObjectWriter {
         List<Change> changes = new ArrayList<>(List.of(new Change(Operation.RESTORE, null, loser)));
         OntologyObject winner = store.getForUpdate(winnerId);
         ObjectNode original = ((ObjectNode) winner.getProperties()).deepCopy();
-        loser.getProperties().properties().forEach(e -> {
-            boolean taken = !moved.path("winnerProperties").has(e.getKey());
-            if (taken && e.getValue().equals(original.get(e.getKey()))) original.remove(e.getKey());
+        moved.path("mergedProperties").properties().forEach(e -> {
+            if (!e.getValue().equals(original.get(e.getKey()))) return;
+            JsonNode earlier = moved.path("winnerProperties").get(e.getKey());
+            if (earlier == null) original.remove(e.getKey());
+            else original.set(e.getKey(), earlier);
         });
         if (!original.equals(winner.getProperties())) {
             TypeDefinition type = schema.type(winner.getObjectTypeId());
@@ -427,6 +395,21 @@ public class ObjectWriter {
             changes.add(change);
         }
         recorder.objects(changes, source, now);
+    }
+
+    /** After the match rules of a type changed. The objects themselves stay as they are. */
+    public void refreshBlockingKeys(TypeDefinition type) {
+        UUID last = new UUID(0, 0);
+        while (true) {
+            Map<UUID, Set<String>> keys = new LinkedHashMap<>();
+            jdbc.query("SELECT id, properties FROM ontology_objects WHERE object_type_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id LIMIT 500", rs -> {
+                keys.put(rs.getObject(1, UUID.class), BlockingKeys.of(mapper.readTree(rs.getString(2)), type.matchRules()));
+            }, type.id(), last);
+            if (keys.isEmpty()) return;
+            jdbc.batchUpdate("UPDATE ontology_objects SET blocking_keys = ? WHERE id = ?", keys.entrySet().stream()
+                    .map(e -> new Object[]{e.getValue().toArray(String[]::new), e.getKey()}).toList());
+            last = List.copyOf(keys.keySet()).getLast();
+        }
     }
 
     private void moveBack(String table, JsonNode ids, UUID objectId) {
@@ -478,7 +461,7 @@ public class ObjectWriter {
         Connection connection = ps.getConnection();
         ps.setString(1, object.getProperties().toString());
         ps.setString(2, primaryKey(type, object.getProperties()));
-        ps.setArray(3, connection.createArrayOf("text", BlockingKeys.of(object.getProperties()).toArray()));
+        ps.setArray(3, connection.createArrayOf("text", BlockingKeys.of(object.getProperties(), type.matchRules()).toArray()));
         ps.setInt(4, object.getSchemaVersion());
         ps.setLong(5, object.getVersion());
         ps.setObject(6, now.atOffset(ZoneOffset.UTC));

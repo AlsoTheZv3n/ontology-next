@@ -5,7 +5,6 @@ import com.nexoai.ontology.adapters.in.rest.dto.CreatePropertyTypeRequest;
 import com.nexoai.ontology.adapters.in.rest.dto.ObjectTypeResponse.PropertyTypeResponse;
 import com.nexoai.ontology.core.domain.PropertyType;
 import com.nexoai.ontology.core.domain.ports.in.ManagePropertyTypeUseCase;
-import com.nexoai.ontology.core.domain.ports.in.RegisterObjectTypeUseCase.PropertyTypeCommand;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,12 +26,7 @@ public class PropertyTypeController {
             @PathVariable UUID objectTypeId,
             @Valid @RequestBody CreatePropertyTypeRequest request) {
 
-        PropertyTypeCommand command = new PropertyTypeCommand(
-                request.apiName(), request.displayName(), request.dataType(),
-                request.isPrimaryKey(), request.isRequired(), request.isIndexed(),
-                request.defaultValue(), request.description(), request.enumValues());
-
-        PropertyType created = managePropertyUseCase.addProperty(objectTypeId, command);
+        PropertyType created = managePropertyUseCase.addProperty(objectTypeId, request.toCommand());
         return ResponseEntity.status(HttpStatus.CREATED).body(PropertyTypeResponse.from(created));
     }
 

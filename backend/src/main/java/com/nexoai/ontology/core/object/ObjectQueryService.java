@@ -53,7 +53,10 @@ public class ObjectQueryService {
     /** A node with its distance from the start. */
     public record Reached(OntologyObject object, int depth) {}
 
-    public record Edge(UUID id, String linkType, UUID sourceId, UUID targetId) {}
+    public record Edge(UUID id, String linkType, UUID sourceId, UUID targetId, JsonNode properties) {}
+
+    /** A link seen from one of its ends. */
+    public record Neighbour(UUID linkId, JsonNode properties, OntologyObject object) {}
 
     /** {@code truncated} tells that the graph is larger than what may be returned. */
     public record Graph(List<Reached> nodes, List<Edge> edges, boolean truncated) {}
@@ -148,29 +151,29 @@ public class ObjectQueryService {
     }
 
     /** Directly linked objects for many start objects at once, at most {@code limit} for each. */
-    public Map<UUID, List<OntologyObject>> linked(Collection<UUID> ids, String linkTypeName, Direction direction, int limit) {
+    public Map<UUID, List<Neighbour>> linked(Collection<UUID> ids, String linkTypeName, Direction direction, int limit) {
         LinkDefinition type = schema.link(linkTypeName);
-        Map<UUID, List<OntologyObject>> result = new HashMap<>();
+        Map<UUID, List<Neighbour>> result = new HashMap<>();
         ids.forEach(id -> result.put(id, new ArrayList<>()));
         UUID[] start = ids.toArray(UUID[]::new);
-        String outgoing = "SELECT l.source_id AS from_id, l.target_id AS to_id, l.created_at AS linked_at FROM object_links l WHERE l.source_id = ANY(?) AND l.link_type_id = ?";
-        String incoming = "SELECT l.target_id, l.source_id, l.created_at FROM object_links l WHERE l.target_id = ANY(?) AND l.link_type_id = ?";
+        String outgoing = "SELECT l.source_id AS from_id, l.target_id AS to_id, l.created_at AS linked_at, l.id AS link_id, l.properties AS link_properties FROM object_links l WHERE l.source_id = ANY(?) AND l.link_type_id = ?";
+        String incoming = "SELECT l.target_id AS from_id, l.source_id AS to_id, l.created_at AS linked_at, l.id AS link_id, l.properties AS link_properties FROM object_links l WHERE l.target_id = ANY(?) AND l.link_type_id = ?";
         List<Object> parameters = new ArrayList<>(List.of(start, type.id()));
         String links = switch (direction) {
             case OUTGOING -> outgoing;
-            case INCOMING -> incoming.replace("l.target_id,", "l.target_id AS from_id,").replace("l.source_id,", "l.source_id AS to_id,")
-                    .replace("l.created_at ", "l.created_at AS linked_at ");
+            case INCOMING -> incoming;
             case BOTH -> {
                 parameters.addAll(List.of(start, type.id()));
                 yield outgoing + " UNION ALL " + incoming;
             }
         };
         parameters.add(Math.clamp(limit, 1, MAX_PAGE));
-        jdbc.query(ObjectStore.SELECT + ", n.from_id FROM (SELECT x.*, row_number() OVER (PARTITION BY x.from_id"
+        jdbc.query(ObjectStore.SELECT + ", n.from_id, n.link_id, n.link_properties FROM (SELECT x.*, row_number() OVER (PARTITION BY x.from_id"
                 + " ORDER BY x.linked_at, x.to_id) AS position FROM (" + links + ") x) n"
                 + " JOIN ontology_objects o ON o.id = n.to_id JOIN object_types t ON t.id = o.object_type_id"
                 + " WHERE o.deleted_at IS NULL AND n.position <= ? ORDER BY n.from_id, n.position", rs -> {
-            result.get(rs.getObject("from_id", UUID.class)).add(store.row().mapRow(rs, 0));
+            result.get(rs.getObject("from_id", UUID.class)).add(new Neighbour(rs.getObject("link_id", UUID.class),
+                    mapper.readTree(rs.getString("link_properties")), store.row().mapRow(rs, 0)));
         }, parameters.toArray());
         return result;
     }
@@ -190,11 +193,11 @@ public class ObjectQueryService {
         List<Object> parameters = new ArrayList<>(List.of(ids, ids));
         if (types != null) parameters.add(types);
         List<Edge> edges = jdbc.query("""
-                SELECT l.id, t.api_name, l.source_id, l.target_id FROM object_links l JOIN link_types t ON t.id = l.link_type_id
+                SELECT l.id, t.api_name, l.source_id, l.target_id, l.properties FROM object_links l JOIN link_types t ON t.id = l.link_type_id
                  WHERE l.source_id = ANY(?) AND l.target_id = ANY(?)
                 """ + (types == null ? "" : " AND l.link_type_id = ANY(?)") + " LIMIT " + MAX_NODES * 5,
                 (rs, i) -> new Edge(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
-                        rs.getObject(4, UUID.class)), parameters.toArray());
+                        rs.getObject(4, UUID.class), mapper.readTree(rs.getString(5))), parameters.toArray());
         return new Graph(nodes, edges, nodes.size() >= MAX_NODES);
     }
 

@@ -17,6 +17,7 @@ public class LinkTypeMapper {
                 .targetObjectTypeId(entity.getTargetObjectTypeId())
                 .cardinality(Cardinality.valueOf(entity.getCardinality()))
                 .description(entity.getDescription())
+                .properties(entity.getProperties())
                 .createdAt(entity.getCreatedAt())
                 .build();
     }
@@ -30,6 +31,7 @@ public class LinkTypeMapper {
                 .targetObjectTypeId(domain.getTargetObjectTypeId())
                 .cardinality(domain.getCardinality().name())
                 .description(domain.getDescription())
+                .properties(domain.getProperties())
                 .build();
     }
 }

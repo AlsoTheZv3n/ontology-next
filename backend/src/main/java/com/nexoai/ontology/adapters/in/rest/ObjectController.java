@@ -35,7 +35,7 @@ public class ObjectController {
 
     public record CreateObject(@NotBlank String objectType, @NotNull JsonNode properties) {}
 
-    public record LinkRequest(@NotBlank String linkType, @NotNull UUID sourceId, @NotNull UUID targetId) {}
+    public record LinkRequest(@NotBlank String linkType, @NotNull UUID sourceId, @NotNull UUID targetId, JsonNode properties) {}
 
     @PostMapping("/api/v1/objects")
     @PreAuthorize("hasAuthority('objects:write')")
@@ -69,7 +69,14 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:write')")
     @ResponseStatus(HttpStatus.CREATED)
     public LinkService.Link link(@Valid @RequestBody LinkRequest body) {
-        return links.create(body.linkType(), body.sourceId(), body.targetId(), ChangeSource.USER);
+        return links.create(body.linkType(), body.sourceId(), body.targetId(), body.properties(), ChangeSource.USER);
+    }
+
+    /** Changes the given properties of a link; null removes one. */
+    @PatchMapping("/api/v1/links/{id}")
+    @PreAuthorize("hasAuthority('objects:write')")
+    public LinkService.Link updateLink(@PathVariable UUID id, @RequestBody JsonNode properties) {
+        return links.update(id, properties, ChangeSource.USER);
     }
 
     @DeleteMapping("/api/v1/links/{id}")

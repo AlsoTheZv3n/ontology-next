@@ -4,6 +4,7 @@ import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.files.FileStorage;
 import com.nexoai.ontology.core.jobs.JobHandler;
+import com.nexoai.ontology.core.json.JsonLines;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.LinkService;
 import com.nexoai.ontology.core.object.LinkService.ExternalRef;
@@ -19,11 +20,9 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.io.BufferedReader;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -124,11 +123,12 @@ class ImportJob implements JobHandler {
     }
 
     private void links(InputStream in, UUID id, Map<String, Integer> progress) throws IOException {
-        Map<String, List<Map.Entry<ExternalRef, ExternalRef>>> byType = new LinkedHashMap<>();
+        Map<String, List<LinkService.Pair>> byType = new LinkedHashMap<>();
         lines(in, line -> {
             String type = line.path("type").asString("");
             var batch = byType.computeIfAbsent(type, t -> new ArrayList<>());
-            batch.add(Map.entry(new ExternalRef(null, line.path("sourceId").asString("")), new ExternalRef(null, line.path("targetId").asString(""))));
+            batch.add(new LinkService.Pair(new ExternalRef(null, line.path("sourceId").asString("")), new ExternalRef(null, line.path("targetId").asString("")),
+                    line.has("properties") ? line.path("properties") : mapper.createObjectNode()));
             if (batch.size() >= BATCH) {
                 connect(type, batch, progress);
                 store.progress(id, progress);
@@ -137,7 +137,7 @@ class ImportJob implements JobHandler {
         byType.forEach((type, batch) -> connect(type, batch, progress));
     }
 
-    private void connect(String type, List<Map.Entry<ExternalRef, ExternalRef>> batch, Map<String, Integer> progress) {
+    private void connect(String type, List<LinkService.Pair> batch, Map<String, Integer> progress) {
         if (batch.isEmpty()) return;
         int connected = links.connect(schema.link(type), batch, SOURCE);
         progress.merge("links", connected, Integer::sum);
@@ -146,20 +146,11 @@ class ImportJob implements JobHandler {
     }
 
     private void lines(InputStream in, Consumer<JsonNode> consumer) throws IOException {
-        // Not closed: the ZIP stream goes on with the next entry
-        BufferedReader reader = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
-        StringBuilder line = new StringBuilder();
-        int c;
-        while ((c = reader.read()) != -1) {
-            if (c != '\n') {
-                line.append((char) c);
-                if (line.length() > MAX_LINE) throw invalid("A line of the file is too long");
-                continue;
-            }
-            if (!line.isEmpty()) consumer.accept(mapper.readTree(line.toString()));
-            line.setLength(0);
+        try {
+            JsonLines.read(in, mapper, JsonNode.class, Long.MAX_VALUE, consumer);
+        } catch (JsonLines.InvalidLine e) {
+            throw invalid(e.getMessage());
         }
-        if (!line.isEmpty()) consumer.accept(mapper.readTree(line.toString()));
     }
 
     /** A small file can unpack to a huge one. */

@@ -124,6 +124,26 @@ public class DataSourceStore implements SecretHolder {
         return id;
     }
 
+    /** For records that are pushed: the caller works, not the scheduler. */
+    UUID openRun(UUID sourceId, String requestedBy, Instant now) {
+        jdbc.update("UPDATE sync_runs SET status = 'FAILED', finished_at = ?, error_message = 'Another run was started' "
+                + "WHERE data_source_id = ? AND status = 'RUNNING'", time(now), sourceId);
+        UUID id = UUID.randomUUID();
+        jdbc.update("INSERT INTO sync_runs (id, data_source_id, status, requested_by, started_at) VALUES (?, ?, 'RUNNING', ?, ?)", id, sourceId, requestedBy, time(now));
+        return id;
+    }
+
+    void addToRun(UUID run, int read, PushService.Totals t) {
+        jdbc.update("""
+                UPDATE sync_runs SET records_read = records_read + ?, created = created + ?, updated = updated + ?, unchanged = unchanged + ?,
+                       deleted = deleted + ?, rejected = rejected + ? WHERE id = ?
+                """, read, t.created, t.updated, t.unchanged, t.deleted, t.rejected, run);
+    }
+
+    void addDeleted(UUID run, int count) {
+        jdbc.update("UPDATE sync_runs SET deleted = deleted + ? WHERE id = ?", count, run);
+    }
+
     SyncRun.Options options(UUID run) {
         return mapper.readValue(jdbc.queryForObject("SELECT options FROM sync_runs WHERE id = ?", String.class, run), SyncRun.Options.class);
     }

@@ -1,9 +1,9 @@
 package com.nexoai.ontology.core.entityresolution;
 
-import org.apache.commons.codec.language.Soundex;
+import com.nexoai.ontology.core.schema.MatchRules;
+import com.nexoai.ontology.core.schema.MatchRules.Normalization;
 import tools.jackson.databind.JsonNode;
 
-import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -15,26 +15,49 @@ import java.util.TreeSet;
  */
 public final class BlockingKeys {
 
+    /** For types without rules of their own. */
     static final List<String> IDENTITY_FIELDS = List.of(
             "email", "phone", "vat", "vat_number", "tax_id", "externalId", "external_id");
     static final List<String> NAME_FIELDS = List.of(
             "name", "displayName", "display_name", "title", "full_name", "company_name");
 
-    private static final Soundex SOUNDEX = new Soundex();
-
     private BlockingKeys() {}
 
-    public static Set<String> of(JsonNode properties) {
+    /** @param rules of the type, or null */
+    public static Set<String> of(JsonNode properties, MatchRules rules) {
         Set<String> keys = new TreeSet<>();
+        if (rules != null) {
+            for (MatchRules.Key key : rules.keys()) {
+                String value = value(properties, key);
+                if (value != null) keys.add(limit(String.join("+", key.properties()) + ":" + value));
+            }
+            // Within a common object, the links lead to the candidates
+            if (rules.similarity() != null && rules.similarity().within() == null) {
+                String name = Names.normalize(text(properties, rules.similarity().property()), rules.similarity().normalization());
+                if (!name.isEmpty()) keys.add("name:" + Names.sound(name));
+            }
+            return keys;
+        }
         for (String field : IDENTITY_FIELDS) {
             String value = normalize(field, text(properties, field));
             if (!value.isEmpty()) keys.add(limit(field + ":" + value));
         }
         for (String field : NAME_FIELDS) {
-            String value = letters(text(properties, field));
-            if (!value.isEmpty()) keys.add("name:" + soundex(value));
+            String value = Names.normalize(text(properties, field), Normalization.NONE);
+            if (!value.isEmpty()) keys.add("name:" + Names.sound(value));
         }
         return keys;
+    }
+
+    /** The values of a key in comparable form; null if one is missing. */
+    static String value(JsonNode properties, MatchRules.Key key) {
+        StringBuilder all = new StringBuilder();
+        for (String property : key.properties()) {
+            String value = normalize(property, text(properties, property));
+            if (value.isEmpty()) return null;
+            all.append(all.isEmpty() ? "" : "|").append(value);
+        }
+        return all.toString();
     }
 
     static String text(JsonNode properties, String field) {
@@ -46,18 +69,6 @@ public final class BlockingKeys {
     static String normalize(String field, String value) {
         String text = value.trim().toLowerCase(Locale.ROOT);
         return field.equals("phone") ? text.replaceAll("[^0-9+]", "").replaceFirst("^00", "+") : text;
-    }
-
-    private static String letters(String value) {
-        return Normalizer.normalize(value, Normalizer.Form.NFD).replaceAll("[^\\p{L}\\p{N} ]", "").trim()
-                .toLowerCase(Locale.ROOT);
-    }
-
-    /** Soundex of the first word; names outside a-z fall back to their first letters. */
-    private static String soundex(String name) {
-        String word = name.split(" ")[0];
-        if (word.matches("[a-z]+")) return SOUNDEX.encode(word);
-        return word.substring(0, Math.min(3, word.length()));
     }
 
     private static String limit(String key) {

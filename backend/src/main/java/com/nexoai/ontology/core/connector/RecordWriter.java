@@ -5,6 +5,7 @@ import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.LinkService;
 import com.nexoai.ontology.core.object.LinkService.ExternalRef;
+import com.nexoai.ontology.core.object.LinkService.Reference;
 import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.object.ObjectWriter.SourceRecord;
 import com.nexoai.ontology.core.object.ObjectWriter.UpsertResult;
@@ -105,13 +106,13 @@ public class RecordWriter {
         UpsertResult result = writer.upsertAll(type, source.id(), mapped, run, true, origin);
         List<Rejected> refused = result.rejected().stream().map(r -> new Rejected(rows.get(r.index()), r.reasons())).toList();
         for (Link link : plan) {
-            Map<UUID, List<ExternalRef>> wanted = new LinkedHashMap<>();
+            Map<UUID, List<Reference>> wanted = new LinkedHashMap<>();
             for (int i = 0; i < rows.size(); i++) {
                 UUID object = result.ids().get(i);
                 if (object != null) wanted.computeIfAbsent(object, k -> new ArrayList<>())
                         .addAll(references(rows.get(i), link));
             }
-            links.replace(link.type(), link.incoming(), wanted, source.id(), origin);
+            links.write(link.type(), link.incoming(), wanted, true, source.id(), origin);
         }
         // Only now: an exception above must leave no trace
         counts[0] = result.created();
@@ -120,7 +121,7 @@ public class RecordWriter {
         rejected.addAll(refused);
     }
 
-    private static List<ExternalRef> references(SourceRow row, Link link) {
+    private static List<Reference> references(SourceRow row, Link link) {
         JsonNode value = SourceRow.value(row.fields(), link.mapping().field());
         if (value == null || value.isNull()) return List.of();
         List<String> ids = new ArrayList<>();
@@ -128,7 +129,7 @@ public class RecordWriter {
         else if (link.mapping().separator() == null) ids.add(value.asString(""));
         else ids.addAll(Arrays.asList(value.asString("").split(Pattern.quote(link.mapping().separator()))));
         return ids.stream().map(String::trim).filter(id -> !id.isEmpty()).distinct()
-                .map(id -> new ExternalRef(link.otherSource(), id)).toList();
+                .map(id -> new Reference(new ExternalRef(link.otherSource(), id))).toList();
     }
 
     private List<Link> plan(DataSource source, TypeDefinition type) {

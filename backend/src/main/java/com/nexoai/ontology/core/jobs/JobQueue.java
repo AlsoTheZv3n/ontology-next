@@ -19,6 +19,8 @@ import java.util.UUID;
 public class JobQueue {
 
     public static final String DEAD = "DEAD";
+    /** Type of the job that looks for duplicates of objects. */
+    public static final String RESOLVE = "RESOLVE";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;

@@ -53,6 +53,48 @@ class LinkIT extends IntegrationTest {
     }
 
     @Test
+    void links_can_have_properties_of_their_own() {
+        String type = w.api().post("/api/v1/ontology/link-types", Map.of("apiName", "knows", "displayName", "knows", "sourceObjectTypeId", customerType,
+                "targetObjectTypeId", customerType, "cardinality", "MANY_TO_MANY", "properties", List.of(
+                        Map.of("apiName", "since", "displayName", "Since", "dataType", "DATE", "isRequired", true),
+                        Map.of("apiName", "share", "displayName", "Share", "dataType", "DECIMAL", "unit", "%")))).expect(201).json().path("id").asString();
+        String beta = w.object("Customer", Map.of("name", "Beta"));
+        Map<String, Object> link = new java.util.HashMap<>(Map.of("linkType", "knows", "sourceId", customer, "targetId", beta));
+        w.api().post("/api/v1/links", link).expect(422);   // since is required
+        link.put("properties", Map.of("since", "yesterday"));
+        assertThat(w.api().post("/api/v1/links", link).expect(422).body()).contains("since");
+        link.put("properties", Map.of("since", "2020-01-31", "share", 12.5));
+        JsonNode created = w.api().post("/api/v1/links", link).expect(201).json();
+        assertThat(created.at("/properties/since").asString()).isEqualTo("2020-01-31");
+        String id = created.path("id").asString(), path = "/api/v1/links/" + id;
+
+        link.put("properties", Map.of("share", 20));
+        assertThat(w.api().post("/api/v1/links", link).expect(201).json().path("properties").toString()).isEqualTo("{\"share\":20,\"since\":\"2020-01-31\"}");
+        w.api().patch(path, Map.of("other", 1)).expect(422);
+        Map<String, Object> removal = new java.util.HashMap<>();
+        removal.put("since", null);
+        w.api().patch(path, removal).expect(422);
+        w.api().patch(path, Map.of("share", 20)).expect(200);   // no change
+        assertThat(ownerJdbc.queryForList("SELECT event_type FROM audit_events WHERE resource_id = ?::uuid ORDER BY created_at", String.class, id))
+                .containsExactly("LINK_CREATED", "LINK_UPDATED");
+
+        w.api().post("/api/v1/ontology/link-types/" + type + "/properties", Map.of("apiName", "note", "displayName", "Note", "dataType", "STRING")).expect(201);
+        w.api().post("/api/v1/ontology/link-types/" + type + "/properties", Map.of("apiName", "note", "displayName", "Note", "dataType", "STRING")).expect(409);
+        w.api().post("/api/v1/ontology/link-types/" + type + "/properties", Map.of("apiName", "x", "displayName", "x", "dataType", "STRING", "isRequired", true)).expect(422);
+        w.api().patch(path, Map.of("note", "met in Bern")).expect(200);
+        JsonNode read = w.api().graphql("""
+                query($id: ID!) {
+                    getObject(id: $id) { links(linkType: "knows") { id properties object { properties } } }
+                    loadObjectGraph(rootObjectId: $id) { edges { properties } }
+                    getLinkTypes(sourceObjectType: "Customer") { apiName properties { apiName unit } }
+                }""", Map.of("id", customer)).expect(200).json().path("data");
+        assertThat(read.at("/getObject/links/0/id").asString()).isEqualTo(id);
+        assertThat(read.at("/getObject/links/0/object/properties/name").asString()).isEqualTo("Beta");
+        assertThat(read.at("/loadObjectGraph/edges/0/properties/note").asString()).isEqualTo("met in Bern");
+        assertThat(read.path("getLinkTypes").toString()).contains("{\"apiName\":\"share\",\"unit\":\"%\"}");
+    }
+
+    @Test
     void creating_a_link_twice_changes_nothing() {
         String first = w.link("placed", customer, orderA);
         assertThat(w.link("placed", customer, orderA)).isEqualTo(first);

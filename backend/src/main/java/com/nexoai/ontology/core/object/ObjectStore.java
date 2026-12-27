@@ -2,6 +2,7 @@ package com.nexoai.ontology.core.object;
 
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.schema.LinkDefinition;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -101,6 +102,14 @@ public class ObjectStore {
                 WHERE o.deleted_at IS NULL AND o.object_type_id = ? AND o.id <> ? AND o.blocking_keys && ?::text[]
                 LIMIT ?
                 """, row(), typeId, except, blockingKeys.toArray(String[]::new), limit);
+    }
+
+    /** Active objects of the same type that lead, over links of this type, to the same object as the given one. */
+    public List<OntologyObject> sharingLink(OntologyObject object, LinkDefinition link, int limit) {
+        boolean outgoing = link.sourceTypeId().equals(object.getObjectTypeId());
+        String own = outgoing ? "source_id" : "target_id", other = outgoing ? "target_id" : "source_id";
+        return jdbc.query(SELECT + FROM + " WHERE o.deleted_at IS NULL AND o.id IN (SELECT b." + own + " FROM object_links a JOIN object_links b ON b.link_type_id = a.link_type_id AND b."
+                + other + " = a." + other + " WHERE a.link_type_id = ? AND a." + own + " = ? AND b." + own + " <> ?) LIMIT ?", row(), link.id(), object.getId(), object.getId(), limit);
     }
 
     RowMapper<OntologyObject> row() {

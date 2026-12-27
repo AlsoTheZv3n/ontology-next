@@ -49,6 +49,8 @@ public record ObjectTypeResponse(
             String defaultValue,
             String description,
             List<String> enumValues,
+            String unit,
+            String sensitivity,
             Instant createdAt
     ) {
         public static PropertyTypeResponse from(PropertyType p) {
@@ -63,6 +65,8 @@ public record ObjectTypeResponse(
                     p.getDefaultValue(),
                     p.getDescription(),
                     p.getEnumValues(),
+                    p.getUnit(),
+                    p.getSensitivity().name(),
                     p.getCreatedAt()
             );
         }

@@ -31,11 +31,11 @@ class PropertyValidatorTest {
     }
 
     private static TypeDefinition type(UnknownProperties unknown, Property... properties) {
-        return new TypeDefinition(UUID.randomUUID(), "Thing", "Thing", null, unknown, 1, List.of(properties));
+        return new TypeDefinition(UUID.randomUUID(), "Thing", "Thing", null, unknown, 1, List.of(properties), null);
     }
 
     private static Property property(String name, PropertyDataType type, boolean required) {
-        return new Property(name, name, type, false, required, null, type == PropertyDataType.ENUM ? List.of("A", "B") : List.of(), null);
+        return new Property(name, name, type, false, required, null, type == PropertyDataType.ENUM ? List.of("A", "B") : List.of(), null, null, null);
     }
 
     private static PropertyValidator.Result apply(TypeDefinition type, String current, String change, boolean lenient) {
@@ -89,7 +89,7 @@ class PropertyValidatorTest {
 
     @Test
     void defaults_apply_to_new_objects_only() {
-        TypeDefinition type = type(UnknownProperties.REJECT, new Property("n", "n", PropertyDataType.INTEGER, false, true, "7", List.of(), null));
+        TypeDefinition type = type(UnknownProperties.REJECT, new Property("n", "n", PropertyDataType.INTEGER, false, true, "7", List.of(), null, null, null));
         assertThat(apply(type, null, "{}", false).properties().get("n").intValue()).isEqualTo(7);
         assertThat(apply(type, "{}", "{}", false).valid()).isFalse();
     }

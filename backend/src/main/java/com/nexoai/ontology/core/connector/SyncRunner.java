@@ -6,7 +6,6 @@ import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.notification.EventType;
 import com.nexoai.ontology.core.notification.NotificationService;
 import com.nexoai.ontology.core.object.ChangeSource;
-import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.Violation;
@@ -36,14 +35,11 @@ import java.util.UUID;
 class SyncRunner {
 
     static final Duration LEASE = Duration.ofMinutes(15);
-    /** A full load that would delete more objects than this, and more than half of them, deletes nothing. */
-    private static final int HARMLESS_DELETIONS = 10;
-    private static final int DELETE_CHUNK = 500;
 
     private final ConnectorRegistry connectors;
     private final DataSourceStore store;
     private final RecordWriter writer;
-    private final ObjectWriter objects;
+    private final MissingObjects missing;
     private final SchemaCatalog schema;
     private final SecretFields secrets;
     private final UsageMeteringService usage;
@@ -53,13 +49,13 @@ class SyncRunner {
     private final int batchSize;
     private final int maxRecords;
 
-    SyncRunner(ConnectorRegistry connectors, DataSourceStore store, RecordWriter writer, ObjectWriter objects, SchemaCatalog schema,
+    SyncRunner(ConnectorRegistry connectors, DataSourceStore store, RecordWriter writer, MissingObjects missing, SchemaCatalog schema,
                SecretFields secrets, UsageMeteringService usage, NotificationService notifications, MeterRegistry meters, Clock clock,
                @Value("${nexo.sync.batch-size:500}") int batchSize, @Value("${nexo.sync.max-records:1000000}") int maxRecords) {
         this.connectors = connectors;
         this.store = store;
         this.writer = writer;
-        this.objects = objects;
+        this.missing = missing;
         this.schema = schema;
         this.secrets = secrets;
         this.usage = usage;
@@ -193,19 +189,10 @@ class SyncRunner {
         }
 
         private void deleteMissing(SyncRun.Options options) {
-            int[] presence = store.presence(source.id(), run, startedAt);
-            int known = presence[0], missing = presence[1];
-            if (missing > HARMLESS_DELETIONS && missing * 2L > known && !options.allowMassDelete()) {
-                warning = missing + " of " + known + " objects were missing in this load. They were not deleted, because a faulty source "
-                        + "looks the same. Start the load with allowMassDelete if this is right.";
-                return;
-            }
-            int deleted;
-            do {
-                deleted = objects.deleteMissing(source.id(), source.objectTypeId(), run, startedAt, DELETE_CHUNK, origin);
-                totals.deleted += deleted;
+            warning = missing.delete(source, run, startedAt, options.allowMassDelete(), origin, count -> {
+                totals.deleted += count;
                 store.progress(source.id(), run, totals, LEASE, clock.instant());
-            } while (deleted == DELETE_CHUNK);
+            });
         }
     }
 }

@@ -1,0 +1,398 @@
+{
+  "id": "finance",
+  "version": 1,
+  "name": "Finance research",
+  "description": "Companies, their officers and filings, and economic indicators, ready for SEC EDGAR, FRED and Finnhub",
+  "category": "FINANCE",
+  "icon": "landmark",
+  "schema": {
+    "objectTypes": [
+      {
+        "apiName": "Company",
+        "displayName": "Company",
+        "description": "A company, usually one whose shares are traded",
+        "icon": "building",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Name as the most reliable source writes it"
+          },
+          {
+            "apiName": "cik",
+            "displayName": "CIK",
+            "dataType": "STRING",
+            "description": "Central Index Key of the SEC, ten digits with leading zeros"
+          },
+          {
+            "apiName": "ticker",
+            "displayName": "Ticker",
+            "dataType": "STRING",
+            "description": "Symbol of the main share class. Unique only together with the exchange, and only at a point in time"
+          },
+          {
+            "apiName": "exchange",
+            "displayName": "Exchange",
+            "dataType": "STRING",
+            "description": "Market identifier code (ISO 10383), such as XNAS or XNYS"
+          },
+          {
+            "apiName": "isin",
+            "displayName": "ISIN",
+            "dataType": "STRING",
+            "description": "Identifier of the main share class (ISO 6166)"
+          },
+          {
+            "apiName": "lei",
+            "displayName": "LEI",
+            "dataType": "STRING",
+            "description": "Legal Entity Identifier (ISO 17442)"
+          },
+          {
+            "apiName": "sector",
+            "displayName": "Sector",
+            "dataType": "STRING",
+            "description": "Economic sector"
+          },
+          {
+            "apiName": "industry",
+            "displayName": "Industry",
+            "dataType": "STRING",
+            "description": "Industry within the sector"
+          },
+          {
+            "apiName": "sicCode",
+            "displayName": "SIC code",
+            "dataType": "STRING",
+            "description": "Standard Industrial Classification, four digits"
+          },
+          {
+            "apiName": "country",
+            "displayName": "Country",
+            "dataType": "STRING",
+            "description": "Country of the headquarters, code of two letters (ISO 3166-1)"
+          },
+          {
+            "apiName": "foundedYear",
+            "displayName": "Founded",
+            "dataType": "INTEGER",
+            "description": "Year of the foundation",
+            "unit": "a"
+          },
+          {
+            "apiName": "website",
+            "displayName": "Website",
+            "dataType": "STRING",
+            "description": "Address of the website"
+          },
+          {
+            "apiName": "sharesOutstanding",
+            "displayName": "Shares outstanding",
+            "dataType": "DECIMAL",
+            "description": "Number of shares in circulation, latest known",
+            "unit": "shares"
+          }
+        ]
+      },
+      {
+        "apiName": "Person",
+        "displayName": "Person",
+        "description": "A person who holds an office at a company, as published by the company or a regulator",
+        "icon": "user",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Full name"
+          },
+          {
+            "apiName": "cik",
+            "displayName": "CIK",
+            "dataType": "STRING",
+            "description": "Central Index Key of the SEC for a reporting person"
+          },
+          {
+            "apiName": "birthYear",
+            "displayName": "Year of birth",
+            "dataType": "INTEGER",
+            "description": "Year of birth, if published",
+            "unit": "a"
+          }
+        ]
+      },
+      {
+        "apiName": "Filing",
+        "displayName": "Filing",
+        "description": "A document that a company submitted to a regulator",
+        "icon": "file-text",
+        "properties": [
+          {
+            "apiName": "accessionNumber",
+            "displayName": "Accession number",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Identifier of the filing at the SEC"
+          },
+          {
+            "apiName": "formType",
+            "displayName": "Form type",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Kind of the document, such as 10-K (annual report) or 8-K (current event)"
+          },
+          {
+            "apiName": "periodEnd",
+            "displayName": "Period end",
+            "dataType": "DATE",
+            "description": "Last day of the period the document reports on"
+          },
+          {
+            "apiName": "filedAt",
+            "displayName": "Filed",
+            "dataType": "DATE",
+            "isRequired": true,
+            "description": "Day on which it was submitted"
+          },
+          {
+            "apiName": "title",
+            "displayName": "Title",
+            "dataType": "STRING",
+            "description": "Description by the company"
+          },
+          {
+            "apiName": "url",
+            "displayName": "Source document",
+            "dataType": "STRING",
+            "description": "Address of the original document"
+          }
+        ]
+      },
+      {
+        "apiName": "MacroIndicator",
+        "displayName": "Macro indicator",
+        "description": "A time series about an economy, such as inflation or an interest rate",
+        "icon": "trending-up",
+        "properties": [
+          {
+            "apiName": "seriesId",
+            "displayName": "Series",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Identifier at the source, such as CPIAUCSL at FRED"
+          },
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "What is measured"
+          },
+          {
+            "apiName": "unitName",
+            "displayName": "Unit",
+            "dataType": "STRING",
+            "description": "Unit of the values, as the source writes it"
+          },
+          {
+            "apiName": "frequency",
+            "displayName": "Frequency",
+            "dataType": "ENUM",
+            "description": "How often there is a new value",
+            "enumValues": [
+              "DAILY",
+              "WEEKLY",
+              "MONTHLY",
+              "QUARTERLY",
+              "ANNUAL"
+            ]
+          },
+          {
+            "apiName": "seasonalAdjustment",
+            "displayName": "Seasonal adjustment",
+            "dataType": "STRING",
+            "description": "Whether seasonal effects were removed"
+          }
+        ]
+      },
+      {
+        "apiName": "Commodity",
+        "displayName": "Commodity",
+        "description": "A raw material that is traded",
+        "icon": "package",
+        "properties": [
+          {
+            "apiName": "code",
+            "displayName": "Code",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Short code, such as WTI or XAU"
+          },
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Name"
+          },
+          {
+            "apiName": "unitName",
+            "displayName": "Trading unit",
+            "dataType": "STRING",
+            "description": "Quantity a price refers to, such as barrel or troy ounce"
+          }
+        ]
+      },
+      {
+        "apiName": "Country",
+        "displayName": "Country",
+        "description": "A country",
+        "icon": "flag",
+        "properties": [
+          {
+            "apiName": "isoCode",
+            "displayName": "Code",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Code of two letters (ISO 3166-1)"
+          },
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Name in English"
+          },
+          {
+            "apiName": "currency",
+            "displayName": "Currency",
+            "dataType": "STRING",
+            "description": "Code of three letters (ISO 4217)"
+          }
+        ]
+      }
+    ],
+    "linkTypes": [
+      {
+        "apiName": "is_officer_of",
+        "displayName": "is officer of",
+        "sourceType": "Person",
+        "targetType": "Company",
+        "cardinality": "MANY_TO_MANY",
+        "description": "A person holds or held an office at a company",
+        "properties": [
+          {
+            "apiName": "role",
+            "displayName": "Role",
+            "dataType": "STRING",
+            "description": "Title of the office, such as Chief Executive Officer"
+          },
+          {
+            "apiName": "since",
+            "displayName": "Since",
+            "dataType": "DATE",
+            "description": "First day in the office, if known"
+          },
+          {
+            "apiName": "until",
+            "displayName": "Until",
+            "dataType": "DATE",
+            "description": "Last day in the office. Empty while the person holds it"
+          }
+        ]
+      },
+      {
+        "apiName": "filed",
+        "displayName": "filed",
+        "sourceType": "Company",
+        "targetType": "Filing",
+        "cardinality": "ONE_TO_MANY",
+        "description": "The company that submitted the document"
+      },
+      {
+        "apiName": "headquartered_in",
+        "displayName": "is headquartered in",
+        "sourceType": "Company",
+        "targetType": "Country",
+        "cardinality": "MANY_TO_ONE",
+        "description": "Where the company is managed from"
+      },
+      {
+        "apiName": "competitor_of",
+        "displayName": "competes with",
+        "sourceType": "Company",
+        "targetType": "Company",
+        "cardinality": "MANY_TO_MANY",
+        "description": "Companies that offer similar products or services"
+      },
+      {
+        "apiName": "measured_for",
+        "displayName": "is measured for",
+        "sourceType": "MacroIndicator",
+        "targetType": "Country",
+        "cardinality": "MANY_TO_ONE",
+        "description": "The economy an indicator describes"
+      }
+    ],
+    "matchRules": {
+      "Company": {
+        "keys": [
+          {
+            "properties": [
+              "cik"
+            ],
+            "merge": true
+          },
+          {
+            "properties": [
+              "lei"
+            ],
+            "merge": true
+          },
+          {
+            "properties": [
+              "isin"
+            ],
+            "merge": true
+          },
+          {
+            "properties": [
+              "ticker",
+              "exchange"
+            ],
+            "merge": true
+          }
+        ],
+        "similarity": {
+          "property": "name",
+          "normalization": "LEGAL_NAME",
+          "review": 0.93
+        }
+      },
+      "Person": {
+        "keys": [
+          {
+            "properties": [
+              "cik"
+            ],
+            "merge": true
+          }
+        ],
+        "similarity": {
+          "property": "name",
+          "normalization": "PERSON_NAME",
+          "review": 0.85,
+          "merge": 0.97,
+          "within": "is_officer_of"
+        }
+      }
+    }
+  }
+}

@@ -70,11 +70,13 @@ public class ConnectorService {
     @Transactional
     public DataSource create(String apiName, ConnectorType type, String objectType, Settings s) {
         limits.checkConnectors();
-        TypeDefinition target = schema.type(objectType);
+        // A system that pushes records names the type of each one
+        if (objectType == null && type != ConnectorType.PUSH) throw ConnectorConfig.invalid("targetObjectType is required");
+        TypeDefinition target = objectType == null ? null : schema.type(objectType);
         ObjectNode config = s.config() == null ? JsonNodeFactory.instance.objectNode() : s.config();
         check(type, config);
         DataSource source = new DataSource(UUID.randomUUID(), apiName, s.displayName() == null ? apiName : s.displayName(), type,
-                secretFields.seal(config, secrets(type)), target.id(), s.columnMapping() == null ? Map.of() : s.columnMapping(),
+                secretFields.seal(config, secrets(type)), target == null ? null : target.id(), s.columnMapping() == null ? Map.of() : s.columnMapping(),
                 s.linkMappings() == null ? List.of() : s.linkMappings(), blankToNull(s.syncIntervalCron()), blankToNull(s.sourceTable()),
                 s.deleteMissing() == null || s.deleteMissing(), s.priority() == null ? 100 : s.priority(), s.active() == null || s.active(),
                 null, null, null, 0, null, null);
@@ -114,7 +116,7 @@ public class ConnectorService {
         if (s.priority() != null) changed = changed.withPriority(s.priority());
         if (s.active() != null) changed = changed.withActive(s.active());
         changed = scheduled(changed);
-        checkMappings(changed, schema.type(old.objectTypeId()));
+        checkMappings(changed, old.objectTypeId() == null ? null : schema.type(old.objectTypeId()));
         try {
             store.update(changed);
         } catch (DuplicateKeyException e) {
@@ -201,6 +203,10 @@ public class ConnectorService {
     }
 
     private void checkMappings(DataSource source, TypeDefinition type) {
+        if (source.type() == ConnectorType.PUSH) {
+            if (!source.columnMapping().isEmpty() || !source.linkMappings().isEmpty()) throw ConnectorConfig.invalid("A PUSH source has no mapping");
+            return;
+        }
         source.columnMapping().forEach((column, mapping) -> {
             if (type.property(mapping.property()).isEmpty()) {
                 throw ConnectorConfig.invalid("Column " + column + " is mapped to " + mapping.property() + ", which is not a property of " + type.name());

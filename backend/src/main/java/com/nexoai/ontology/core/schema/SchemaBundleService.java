@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 /** Writes the whole schema of a tenant to a document, and installs such a document. */
@@ -35,6 +36,8 @@ public class SchemaBundleService {
     private final ManagePropertyTypeUseCase manageProperties;
     private final QueryObjectTypeUseCase queryTypes;
     private final ManageLinkTypeUseCase manageLinks;
+    private final SchemaCatalog schema;
+    private final MatchRuleService matchRules;
 
     @Transactional(readOnly = true)
     public SchemaBundle export() {
@@ -47,8 +50,12 @@ public class SchemaBundleService {
         List<SchemaBundle.Link> links = manageLinks.getAllLinkTypes().stream()
                 .filter(l -> names.containsKey(l.getSourceObjectTypeId()) && names.containsKey(l.getTargetObjectTypeId()))
                 .map(l -> new SchemaBundle.Link(l.getApiName(), l.getDisplayName(), names.get(l.getSourceObjectTypeId()),
-                        names.get(l.getTargetObjectTypeId()), l.getCardinality(), l.getDescription())).toList();
-        return new SchemaBundle(types, links);
+                        names.get(l.getTargetObjectTypeId()), l.getCardinality(), l.getDescription(),
+                        l.getProperties().isEmpty() ? null : l.getProperties().stream().map(p -> new PropertyTypeCommand(p.name(), p.displayName(), p.dataType(), false,
+                                p.required(), false, p.defaultValue(), p.description(), p.enumValues(), p.unit(), p.sensitivity())).toList())).toList();
+        Map<String, MatchRules> rules = new TreeMap<>();
+        schema.types().stream().filter(t -> t.matchRules() != null).forEach(t -> rules.put(t.name(), t.matchRules()));
+        return new SchemaBundle(types, links, rules);
     }
 
     /**
@@ -83,15 +90,29 @@ public class SchemaBundleService {
             UUID source = id(existing, wanted.sourceType()), target = id(existing, wanted.targetType());
             LinkType current = links.get(wanted.apiName());
             if (current == null) {
-                manageLinks.createLinkType(new CreateLinkTypeCommand(wanted.apiName(), wanted.displayName(), source, target, wanted.cardinality(), wanted.description()));
+                manageLinks.createLinkType(new CreateLinkTypeCommand(wanted.apiName(), wanted.displayName(), source, target, wanted.cardinality(), wanted.description(), wanted.properties()));
                 created.add(wanted.apiName());
             } else if (!current.getSourceObjectTypeId().equals(source) || !current.getTargetObjectTypeId().equals(target)) {
                 conflicts.add("the link type " + wanted.apiName() + " connects other object types");
+            } else {
+                for (PropertyTypeCommand property : wanted.properties() == null ? List.<PropertyTypeCommand>of() : wanted.properties()) {
+                    String name = wanted.apiName() + "." + property.apiName();
+                    var same = current.getProperties().stream().filter(p -> p.name().equals(property.apiName())).findFirst();
+                    if (same.isEmpty()) {
+                        manageLinks.addLinkProperty(current.getId(), property);
+                        created.add(name);
+                    } else if (same.get().dataType() != property.dataType()) {
+                        conflicts.add(name + " is " + same.get().dataType() + ", not " + property.dataType());
+                    }
+                }
             }
         }
         if (!conflicts.isEmpty()) {
             throw new OntologyException(ErrorCode.CONFLICT, "The schema does not fit the existing one", conflicts, null);
         }
+        bundle.matchRules().forEach((name, rules) -> {
+            if (schema.type(name).matchRules() == null) matchRules.set(id(existing, name), rules);
+        });
         return new Installation(created);
     }
 
@@ -103,6 +124,6 @@ public class SchemaBundleService {
 
     private static PropertyTypeCommand command(PropertyType p) {
         return new PropertyTypeCommand(p.getApiName(), p.getDisplayName(), p.getDataType(), p.isPrimaryKey(), p.isRequired(), p.isIndexed(),
-                p.getDefaultValue(), p.getDescription(), p.getEnumValues());
+                p.getDefaultValue(), p.getDescription(), p.getEnumValues(), p.getUnit(), p.getSensitivity());
     }
 }

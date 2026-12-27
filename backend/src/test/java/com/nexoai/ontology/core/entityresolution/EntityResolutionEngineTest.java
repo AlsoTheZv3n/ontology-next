@@ -3,7 +3,10 @@ package com.nexoai.ontology.core.entityresolution;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.entityresolution.EntityResolutionEngine.Candidate;
 import com.nexoai.ontology.core.entityresolution.EntityResolutionEngine.MatchType;
+import com.nexoai.ontology.core.domain.UnknownProperties;
 import com.nexoai.ontology.core.object.ObjectStore;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
+import com.nexoai.ontology.core.schema.TypeDefinition;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -21,7 +24,8 @@ class EntityResolutionEngineTest {
 
     private static final UUID TYPE = UUID.randomUUID();
     private final ObjectStore store = mock(ObjectStore.class);
-    private final EntityResolutionEngine engine = new EntityResolutionEngine(store);
+    private final SchemaCatalog schema = mock(SchemaCatalog.class);
+    private final EntityResolutionEngine engine = new EntityResolutionEngine(store, schema);
 
     private static OntologyObject object(String json) {
         return OntologyObject.builder().id(UUID.randomUUID()).objectTypeId(TYPE)
@@ -62,6 +66,7 @@ class EntityResolutionEngineTest {
     void candidates_are_ordered_by_confidence_and_limited() {
         OntologyObject fuzzy = object("{\"name\":\"Acme Corp\",\"email\":\"other@x.com\"}");
         OntologyObject exact = object("{\"name\":\"Different\",\"email\":\"info@acme.com\"}");
+        when(schema.type(TYPE)).thenReturn(new TypeDefinition(TYPE, "Company", "Company", null, UnknownProperties.REJECT, 1, List.of(), null));
         when(store.candidates(any(), any(), any(), anyInt())).thenReturn(List.of(fuzzy, exact));
         OntologyObject subject = object("{\"name\":\"Acme Corporation\",\"email\":\"info@acme.com\"}");
 
@@ -73,10 +78,10 @@ class EntityResolutionEngineTest {
     @Test
     void objects_that_match_share_a_blocking_key() {
         var mapper = new ObjectMapper();
-        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"Acme Corporation\"}")))
-                .containsAnyElementsOf(BlockingKeys.of(mapper.readTree("{\"name\":\"Akme Corp\"}")));
-        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"Žluťoučký kůň\",\"phone\":\"+41 79 1\"}"))).hasSize(2);
-        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"東京\"}"))).containsExactly("name:東京");
+        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"Acme Corporation\"}"), null))
+                .containsAnyElementsOf(BlockingKeys.of(mapper.readTree("{\"name\":\"Akme Corp\"}"), null));
+        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"Žluťoučký kůň\",\"phone\":\"+41 79 1\"}"), null)).hasSize(2);
+        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"東京\"}"), null)).containsExactly("name:東京");
     }
 
     @Test

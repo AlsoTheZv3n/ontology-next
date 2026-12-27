@@ -101,7 +101,7 @@ class TenantIsolationIT extends IntegrationTest {
         TestTenant a = newTenant();
         UUID source = TenantContext.callAs(a.id(), "test", () -> appJdbc.queryForObject("""
                 INSERT INTO data_source_definitions (api_name, display_name, connector_type, config, is_active, next_run_at)
-                VALUES ('crm', 'CRM', 'CSV', '{}', true, '2999-01-01') RETURNING id
+                VALUES ('crm', 'CRM', 'PUSH', '{}', true, '2999-01-01') RETURNING id
                 """, UUID.class));
 
         assertThat(systemWork.claimSyncs(Instant.parse("2999-01-02T00:00:00Z"), 100, Duration.ofMinutes(1)))

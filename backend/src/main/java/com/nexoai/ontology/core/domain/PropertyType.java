@@ -22,5 +22,8 @@ public class PropertyType {
     private String description;
     /** Allowed values; only for {@link PropertyDataType#ENUM}. */
     private List<String> enumValues;
+    private String unit;
+    @Builder.Default
+    private Sensitivity sensitivity = Sensitivity.NONE;
     private Instant createdAt;
 }

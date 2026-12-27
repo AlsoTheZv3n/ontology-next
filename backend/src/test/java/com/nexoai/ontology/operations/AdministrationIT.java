@@ -1,5 +1,6 @@
 package com.nexoai.ontology.operations;
 
+import com.nexoai.ontology.support.Api;
 import com.nexoai.ontology.support.IntegrationTest;
 import com.nexoai.ontology.support.Workspace;
 import org.junit.jupiter.api.Test;
@@ -15,22 +16,25 @@ class AdministrationIT extends IntegrationTest {
 
     @Test
     void templates_install_completely_and_only_once() {
-        TestTenant tenant = newTenant();
-        ownerJdbc.update("UPDATE tenants SET max_object_types = 1000 WHERE id = ?", tenant.id());
-        JsonNode all = tenant.api().get("/api/v1/templates").expect(200).json();
-        assertThat(all.valueStream().map(t -> t.path("id").asString())).contains("crm", "helpdesk", "invoicing");
+        JsonNode all = newTenant().api().get("/api/v1/templates").expect(200).json();
+        assertThat(all.valueStream().map(t -> t.path("id").asString())).contains("crm", "finance", "helpdesk", "invoicing");
         for (JsonNode template : all) {
+            Api api = newTenant().api();
             String path = "/api/v1/templates/" + template.path("id").asString();
-            JsonNode installed = tenant.api().post(path + "/install", null).expect(200).json();
+            assertThat(template.path("installedVersion").isNull() || !template.has("installedVersion")).isTrue();
+            JsonNode installed = api.post(path + "/install", null).expect(200).json();
             assertThat(installed.path("created").size()).as(installed.toString()).isEqualTo(template.path("objectTypes").asInt() + template.path("linkTypes").asInt());
-            assertThat(tenant.api().post(path + "/install", null).expect(200).json().path("created").size()).isZero();
-            tenant.api().get(path).expect(200).json().at("/schema/objectTypes").forEach(type ->
-                    assertThat(type.path("description").asString("")).as(type.path("apiName").asString()).isNotBlank());
+            assertThat(api.post(path + "/install", null).expect(200).json().path("created").size()).isZero();
+            api.get("/api/v1/templates").json().forEach(t -> assertThat(t.path("installedVersion").asInt()).isEqualTo(t.path("id").equals(template.path("id")) ? t.path("version").asInt() : 0));
+            // What the agent reads
+            JsonNode schema = api.get(path).expect(200).json().path("schema");
+            schema.path("objectTypes").forEach(type -> {
+                assertThat(type.path("description").asString("")).as(type.path("apiName").asString()).isNotBlank();
+                if (template.path("id").asString().equals("finance")) type.path("properties").forEach(p ->
+                        assertThat(p.path("description").asString("")).as(type.path("apiName").asString() + "." + p.path("apiName").asString()).isNotBlank());
+            });
         }
-        assertThat(tenant.api().get("/api/v1/templates").json().valueStream()).allMatch(t -> t.path("installedVersion").asInt() == t.path("version").asInt());
-        tenant.api().post("/api/v1/templates/nope/install", null).expect(404);
-        assertThat(newTenant().api().get("/api/v1/templates").json().at("/0").has("installedVersion")
-                && !newTenant().api().get("/api/v1/templates").json().at("/0/installedVersion").isNull()).isFalse();
+        newTenant().api().post("/api/v1/templates/nope/install", null).expect(404);
     }
 
     @Test

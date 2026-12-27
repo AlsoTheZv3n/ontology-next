@@ -49,7 +49,7 @@ class ExportJob implements JobHandler {
                   FROM ontology_objects o JOIN object_types t ON t.id = o.object_type_id WHERE o.deleted_at IS NULL ORDER BY o.created_at, o.id
                 """);
         QUERIES.put(Part.LINKS, """
-                SELECT jsonb_build_object('type', t.api_name, 'sourceId', l.source_id, 'targetId', l.target_id, 'createdAt', l.created_at)
+                SELECT jsonb_build_object('type', t.api_name, 'sourceId', l.source_id, 'targetId', l.target_id, 'properties', l.properties, 'createdAt', l.created_at)
                   FROM object_links l JOIN link_types t ON t.id = l.link_type_id ORDER BY l.created_at, l.id
                 """);
         QUERIES.put(Part.HISTORY, """

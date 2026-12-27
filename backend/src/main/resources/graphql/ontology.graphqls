@@ -5,6 +5,8 @@ type OntologyObject {
     "Counts the changes. Pass it as expectedVersion to detect concurrent updates."
     version: Int!
     linkedObjects(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [OntologyObject!]!
+    "The links themselves, with their properties and the object at the other end."
+    links(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [LinkedObject!]!
     createdAt: DateTime!
     updatedAt: DateTime
 }
@@ -14,6 +16,15 @@ type ObjectLink {
     linkType: String!
     sourceId: ID!
     targetId: ID!
+    properties: JSON!
+}
+
+type LinkedObject {
+    "Of the link."
+    id: ID!
+    linkType: String!
+    properties: JSON!
+    object: OntologyObject!
 }
 
 enum LinkDirection {
@@ -89,6 +100,8 @@ type ObjectTypeSchema {
     description: String
     schemaVersion: Int!
     properties: [PropertyTypeSchema!]!
+    "Properties that identify an object, each list as a whole, the most reliable first."
+    keys: [[String!]!]!
     linkTypes: [LinkTypeSchema!]!
     incomingLinkTypes: [LinkTypeSchema!]!
 }
@@ -101,14 +114,21 @@ type PropertyTypeSchema {
     isRequired: Boolean!
     enumValues: [String!]!
     description: String
+    "What a number counts: CHF, %, kg, or a UCUM code."
+    unit: String
+    "NONE, IDENTIFYING or CLINICAL"
+    sensitivity: String!
 }
 
 type LinkTypeSchema {
     apiName: String!
     displayName: String!
+    description: String
     sourceObjectType: String!
     targetObjectType: String!
     cardinality: String!
+    "What a link itself can say."
+    properties: [PropertyTypeSchema!]!
 }
 
 type GraphData {
@@ -132,6 +152,7 @@ type GraphEdge {
     targetId: ID!
     linkType: String!
     label: String!
+    properties: JSON!
 }
 
 type SchemaVersion {

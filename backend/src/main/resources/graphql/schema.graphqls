@@ -43,7 +43,8 @@ type Mutation {
     "Changes the given properties; null removes one. Fails with CONFLICT if expectedVersion is outdated."
     updateObject(objectId: ID!, properties: JSON!, expectedVersion: Int): OntologyObject!
     deleteObject(objectId: ID!, expectedVersion: Int): Boolean!
-    createLink(linkType: String!, sourceId: ID!, targetId: ID!): ObjectLink!
+    "If the link exists, the given properties are changed."
+    createLink(linkType: String!, sourceId: ID!, targetId: ID!, properties: JSON): ObjectLink!
     deleteLink(linkType: String!, sourceId: ID!, targetId: ID!): Boolean!
 
     # Governed changes

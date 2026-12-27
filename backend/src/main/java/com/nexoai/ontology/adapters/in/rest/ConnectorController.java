@@ -9,6 +9,7 @@ import com.nexoai.ontology.core.connector.DataSource;
 import com.nexoai.ontology.core.connector.DataSourceStore;
 import com.nexoai.ontology.core.connector.DataSourceStore.RejectedRecord;
 import com.nexoai.ontology.core.connector.LinkMapping;
+import com.nexoai.ontology.core.connector.PushService;
 import com.nexoai.ontology.core.connector.SyncRun;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
@@ -45,11 +46,12 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ConnectorController {
 
+    /** @param targetObjectType not needed for PUSH */
     public record CreateRequest(
             @NotBlank @Pattern(regexp = "[A-Za-z][A-Za-z0-9_-]{0,99}") String apiName,
             @Size(max = 255) String displayName,
             @NotNull ConnectorType connectorType,
-            @NotBlank String targetObjectType,
+            String targetObjectType,
             ObjectNode config,
             Map<String, @NotNull ColumnMapping> columnMapping,
             List<@NotNull LinkMapping> linkMappings,
@@ -83,6 +85,7 @@ public class ConnectorController {
 
     private final ConnectorService service;
     private final DataSourceStore store;
+    private final PushService push;
     private final SchemaCatalog schema;
 
     @PostMapping
@@ -149,6 +152,22 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:read')")
     public SyncRun run(@PathVariable UUID id, @PathVariable UUID runId) {
         return store.run(id, runId);
+    }
+
+    public record FinishRun(@Size(max = 2000) String error, boolean complete, boolean allowMassDelete) {}
+
+    /** For PUSH: groups the requests of one delivery, see docs/batch.md. */
+    @PostMapping("/{id}/runs")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('objects:write')")
+    public SyncRun startRun(@PathVariable UUID id) {
+        return push.startRun(id);
+    }
+
+    @PostMapping("/{id}/runs/{runId}/finish")
+    @PreAuthorize("hasAuthority('objects:write')")
+    public SyncRun finishRun(@PathVariable UUID id, @PathVariable UUID runId, @Valid @RequestBody FinishRun r) {
+        return push.finishRun(id, runId, r.error() == null || r.error().isBlank() ? null : r.error(), r.complete(), r.allowMassDelete());
     }
 
     /** Records that did not fit, with the reasons. */

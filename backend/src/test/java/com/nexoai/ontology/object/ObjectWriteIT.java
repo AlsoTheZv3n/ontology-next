@@ -113,7 +113,7 @@ class ObjectWriteIT extends IntegrationTest {
     @Test
     void sources() {
         UUID source = UUID.randomUUID();
-        ownerJdbc.update("INSERT INTO data_source_definitions (id, tenant_id, api_name, display_name, connector_type, config, is_active) VALUES (?, ?, 'crm', 'CRM', 'CSV', '{}', false)",
+        ownerJdbc.update("INSERT INTO data_source_definitions (id, tenant_id, api_name, display_name, connector_type, config, is_active) VALUES (?, ?, 'crm', 'CRM', 'PUSH', '{}', false)",
                 source, tenant.id());
         ChangeSource origin = ChangeSource.connector(source, "crm");
         String id = TenantContext.callAs(tenant.id(), "system:sync", () -> {

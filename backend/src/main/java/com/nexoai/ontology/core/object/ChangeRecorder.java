@@ -38,7 +38,16 @@ class ChangeRecorder {
         }
     }
 
-    record LinkChange(UUID linkId, String linkType, UUID sourceId, String sourceType, UUID targetId, boolean created) {}
+    /** {@code before} and {@code after} are the properties of the link; null if it did not exist, or no longer does. */
+    record LinkChange(UUID linkId, String linkType, UUID sourceId, String sourceType, UUID targetId, JsonNode before, JsonNode after) {
+        boolean created() {
+            return before == null;
+        }
+
+        boolean updated() {
+            return before != null && after != null;
+        }
+    }
 
     private static final String LINEAGE = """
             INSERT INTO property_lineage (object_id, property_name, source_type, source_id, source_name,
@@ -118,19 +127,24 @@ class ChangeRecorder {
         List<Object[]> audit = new ArrayList<>();
         List<ObjectChangeEvent> published = new ArrayList<>();
         for (LinkChange c : changes) {
-            String target = c.targetId().toString();
             lineage.add(new Object[]{c.sourceId(), "link:" + c.linkType(), source.type().name(), source.id(), source.name(),
-                    c.created() ? null : target, c.created() ? target : null, actor});
-            audit.add(new Object[]{c.created() ? "LINK_CREATED" : "LINK_DELETED", actor, "link", c.linkId(),
+                    text(c.targetId(), c.before()), text(c.targetId(), c.after()), actor});
+            audit.add(new Object[]{c.updated() ? "LINK_UPDATED" : c.created() ? "LINK_CREATED" : "LINK_DELETED", actor, "link", c.linkId(),
                     mapper.writeValueAsString(Map.of("linkType", c.linkType(), "sourceId", c.sourceId(),
                             "targetId", c.targetId(), "source", source.type()))});
-            published.add(new ObjectChangeEvent(c.created() ? "LINKED" : "UNLINKED", c.sourceId(), c.sourceType(), at));
+            published.add(new ObjectChangeEvent(c.after() != null ? "LINKED" : "UNLINKED", c.sourceId(), c.sourceType(), at));
         }
         jdbc.batchUpdate(LINEAGE, lineage);
         jdbc.batchUpdate(AUDIT, audit);
-        listeners.forEach(listener -> listener.linksChanged(changes.stream().map(c -> new ChangeListener.LinkChange(c.created(),
-                c.linkId(), c.linkType(), c.sourceId(), c.targetId())).toList()));
+        List<ChangeListener.LinkChange> announced = changes.stream().filter(c -> !c.updated())
+                .map(c -> new ChangeListener.LinkChange(c.created(), c.linkId(), c.linkType(), c.sourceId(), c.targetId())).toList();
+        if (!announced.isEmpty()) listeners.forEach(listener -> listener.linksChanged(announced));
         events.publishEvent(new ObjectsChanged(TenantContext.getTenantId(), published));
+    }
+
+    /** The other end of a link, followed by what the link says. */
+    private static String text(UUID target, JsonNode properties) {
+        return properties == null ? null : properties.isEmpty() ? target.toString() : target + " " + properties;
     }
 
     private static long version(Change c) {

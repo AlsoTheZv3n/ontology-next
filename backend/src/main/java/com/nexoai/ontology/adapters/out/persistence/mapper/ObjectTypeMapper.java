@@ -65,6 +65,8 @@ public class ObjectTypeMapper {
                 .defaultValue(entity.getDefaultValue())
                 .description(entity.getDescription())
                 .enumValues(entity.getEnumValues())
+                .unit(entity.getUnit())
+                .sensitivity(entity.getSensitivity())
                 .createdAt(entity.getCreatedAt())
                 .build();
     }
@@ -81,6 +83,8 @@ public class ObjectTypeMapper {
                 .defaultValue(domain.getDefaultValue())
                 .description(domain.getDescription())
                 .enumValues(domain.getEnumValues())
+                .unit(domain.getUnit())
+                .sensitivity(domain.getSensitivity())
                 .build();
     }
 }

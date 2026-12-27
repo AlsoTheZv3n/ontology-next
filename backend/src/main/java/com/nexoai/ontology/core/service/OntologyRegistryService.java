@@ -8,6 +8,7 @@ import com.nexoai.ontology.core.domain.ports.in.*;
 import com.nexoai.ontology.core.domain.ports.out.*;
 import com.nexoai.ontology.core.exception.*;
 import com.nexoai.ontology.core.object.PlanLimits;
+import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import com.nexoai.ontology.core.versioning.SchemaVersioningService;
 import lombok.RequiredArgsConstructor;
@@ -161,9 +162,32 @@ public class OntologyRegistryService implements
                 .targetObjectTypeId(command.targetObjectTypeId())
                 .cardinality(command.cardinality() != null ? command.cardinality() : Cardinality.ONE_TO_MANY)
                 .description(command.description())
+                .properties(command.properties() == null ? List.of() : linkProperties(List.of(), command.properties()))
                 .build();
 
         return linkTypeRepository.save(linkType);
+    }
+
+    @Override
+    public LinkType addLinkProperty(UUID linkTypeId, PropertyTypeCommand command) {
+        LinkType type = linkTypeRepository.findById(linkTypeId).orElseThrow(() -> OntologyException.notFound("Link type", linkTypeId));
+        if (command.isRequired()) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "A property that is added later cannot be required");
+        type.setProperties(linkProperties(type.getProperties(), List.of(command)));
+        return linkTypeRepository.save(type);
+    }
+
+    private List<TypeDefinition.Property> linkProperties(List<TypeDefinition.Property> existing, List<PropertyTypeCommand> added) {
+        List<TypeDefinition.Property> all = new ArrayList<>(existing);
+        for (PropertyTypeCommand command : added) {
+            PropertyType p = mapPropertyCommand(command);
+            if (p.isPrimaryKey()) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "A link has no primary key");
+            if (all.stream().anyMatch(e -> e.name().equals(p.getApiName()))) {
+                throw new OntologyException(ErrorCode.CONFLICT, "Property '" + p.getApiName() + "' already exists");
+            }
+            all.add(new TypeDefinition.Property(p.getApiName(), p.getDisplayName(), p.getDataType(), false, p.isRequired(), p.getDefaultValue(),
+                    p.getEnumValues(), p.getDescription(), p.getUnit(), p.getSensitivity()));
+        }
+        return all;
     }
 
     @Override
@@ -200,6 +224,8 @@ public class OntologyRegistryService implements
                 .defaultValue(cmd.defaultValue())
                 .description(cmd.description())
                 .enumValues(hasValues ? cmd.enumValues() : null)
+                .unit(cmd.unit() == null || cmd.unit().isBlank() ? null : cmd.unit().trim())
+                .sensitivity(cmd.sensitivity() == null ? Sensitivity.NONE : cmd.sensitivity())
                 .build();
     }
 }

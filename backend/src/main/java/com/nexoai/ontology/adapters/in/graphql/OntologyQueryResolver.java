@@ -12,6 +12,7 @@ import com.nexoai.ontology.core.object.ObjectQueryService.Edge;
 import com.nexoai.ontology.core.object.ObjectQueryService.Group;
 import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.schema.LinkDefinition;
+import com.nexoai.ontology.core.schema.MatchRules;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import graphql.schema.DataFetchingEnvironment;
@@ -52,7 +53,10 @@ public class OntologyQueryResolver {
 
     record GraphView(List<Node> nodes, List<EdgeView> edges, boolean truncated) {}
 
-    record EdgeView(UUID id, UUID sourceId, UUID targetId, String linkType, String label) {}
+    record EdgeView(UUID id, UUID sourceId, UUID targetId, String linkType, String label, Object properties) {}
+
+    /** A link of an object and what is at its other end. */
+    record LinkedView(UUID id, String linkType, Object properties, ObjectView object) {}
 
     record AggregateView(Object group, Object value, long count) {}
 
@@ -69,7 +73,7 @@ public class OntologyQueryResolver {
         this.schema = schema;
         this.actions = actions;
         this.input = input;
-        loaders.<LinkedKey, List<ObjectView>>forName(LINKED)
+        loaders.<LinkedKey, List<LinkedView>>forName(LINKED)
                 .registerMappedBatchLoader((keys, environment) -> Mono.fromSupplier(() -> linked(keys)));
     }
 
@@ -115,17 +119,26 @@ public class OntologyQueryResolver {
     public CompletableFuture<List<ObjectView>> linkedObjects(ObjectView source, @Argument String linkType,
                                                              @Argument Direction direction, @Argument Integer limit,
                                                              DataFetchingEnvironment environment) {
-        DataLoader<LinkedKey, List<ObjectView>> loader = environment.getDataLoader(LINKED);
+        return links(source, linkType, direction, limit, environment).thenApply(found -> found.stream().map(LinkedView::object).toList());
+    }
+
+    /** Like {@code linkedObjects}, with what the links themselves say. */
+    @SchemaMapping(typeName = "OntologyObject", field = "links")
+    @PreAuthorize("hasAuthority('objects:read')")
+    public CompletableFuture<List<LinkedView>> links(ObjectView source, @Argument String linkType, @Argument Direction direction,
+                                                     @Argument Integer limit, DataFetchingEnvironment environment) {
+        DataLoader<LinkedKey, List<LinkedView>> loader = environment.getDataLoader(LINKED);
         return loader.load(new LinkedKey(source.id(), linkType, direction, limit));
     }
 
     /** One query per distinct combination of arguments, however many objects are on the page. */
-    private Map<LinkedKey, List<ObjectView>> linked(Set<LinkedKey> keys) {
-        Map<LinkedKey, List<ObjectView>> result = new HashMap<>();
+    private Map<LinkedKey, List<LinkedView>> linked(Set<LinkedKey> keys) {
+        Map<LinkedKey, List<LinkedView>> result = new HashMap<>();
         keys.stream().collect(Collectors.groupingBy(LinkedKey::withoutObject)).forEach((arguments, group) -> {
-            Map<UUID, List<OntologyObject>> found = queries.linked(group.stream().map(LinkedKey::objectId).toList(),
+            Map<UUID, List<ObjectQueryService.Neighbour>> found = queries.linked(group.stream().map(LinkedKey::objectId).toList(),
                     arguments.linkType(), arguments.direction(), arguments.limit());
-            group.forEach(key -> result.put(key, found.get(key.objectId()).stream().map(ObjectView::of).toList()));
+            group.forEach(key -> result.put(key, found.get(key.objectId()).stream()
+                    .map(n -> new LinkedView(n.linkId(), key.linkType(), n.properties(), ObjectView.of(n.object()))).toList()));
         });
         return result;
     }
@@ -154,23 +167,30 @@ public class OntologyQueryResolver {
     }
 
     private static EdgeView edge(Edge edge) {
-        return new EdgeView(edge.id(), edge.sourceId(), edge.targetId(), edge.linkType(), edge.linkType());
+        return new EdgeView(edge.id(), edge.sourceId(), edge.targetId(), edge.linkType(), edge.linkType(), edge.properties());
     }
 
     // Schema
 
-    record LinkView(String apiName, String displayName, String sourceObjectType, String targetObjectType, String cardinality) {
+    record LinkView(String apiName, String displayName, String description, String sourceObjectType, String targetObjectType, String cardinality,
+                    List<PropertyView> properties) {
         static LinkView of(LinkDefinition link) {
-            return new LinkView(link.name(), link.displayName(), link.sourceType(), link.targetType(), link.cardinality().name());
+            return new LinkView(link.name(), link.displayName(), link.description(), link.sourceType(), link.targetType(), link.cardinality().name(),
+                    link.properties().stream().map(PropertyView::of).toList());
         }
     }
 
-    record PropertyView(String apiName, String displayName, String dataType, boolean isPrimaryKey, boolean isRequired,
-                        List<String> enumValues, String description) {}
+    record PropertyView(String apiName, String displayName, String dataType, boolean isPrimaryKey, boolean isRequired, List<String> enumValues,
+                        String description, String unit, String sensitivity) {
+        static PropertyView of(TypeDefinition.Property p) {
+            return new PropertyView(p.name(), p.displayName(), p.dataType().name(), p.primaryKey(), p.required(), p.enumValues(), p.description(), p.unit(),
+                    p.sensitivity().name());
+        }
+    }
 
     /** {@code linkTypes} start at the type, {@code incomingLinkTypes} end at it. */
     record TypeView(UUID id, String apiName, String displayName, String description, int schemaVersion,
-                    List<PropertyView> properties, List<LinkView> linkTypes, List<LinkView> incomingLinkTypes) {}
+                    List<PropertyView> properties, List<List<String>> keys, List<LinkView> linkTypes, List<LinkView> incomingLinkTypes) {}
 
     @QueryMapping
     @PreAuthorize("hasAuthority('schema:read')")
@@ -194,8 +214,8 @@ public class OntologyQueryResolver {
 
     private static TypeView typeView(TypeDefinition type, List<LinkDefinition> links) {
         return new TypeView(type.id(), type.name(), type.displayName(), type.description(), type.schemaVersion(),
-                type.properties().stream().map(p -> new PropertyView(p.name(), p.displayName(), p.dataType().name(),
-                        p.primaryKey(), p.required(), p.enumValues(), p.description())).toList(),
+                type.properties().stream().map(PropertyView::of).toList(),
+                type.matchRules() == null ? List.of() : type.matchRules().keys().stream().map(MatchRules.Key::properties).toList(),
                 links.stream().filter(l -> l.sourceTypeId().equals(type.id())).map(LinkView::of).toList(),
                 links.stream().filter(l -> l.targetTypeId().equals(type.id())).map(LinkView::of).toList());
     }
