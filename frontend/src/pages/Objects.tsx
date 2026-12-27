@@ -45,7 +45,6 @@ function TypeView({ type, types }: { type: ObjectType; types: ObjectType[] }) {
       'query($q: String!, $t: String!) { semanticSearch(query: $q, objectType: $t, limit: 30) { similarity object { id objectType properties version createdAt updatedAt } } }', { q: meaning, t: type.apiName }).then(d => d.semanticSearch),
   })
   const change = (next: Condition[]) => { setConditions(next); setCursors([]) }
-  const columns = type.properties.slice(0, 6)
   return (
     <Page title={type.displayName} description={type.description} actions={<>
       <Select aria-label="Object type" className="w-52" value={type.apiName} onChange={e => navigate(`/browse/${e.target.value}`)}>{types.map(t => <option key={t.id} value={t.apiName}>{t.displayName}</option>)}</Select>
@@ -68,9 +67,9 @@ function TypeView({ type, types }: { type: ObjectType; types: ObjectType[] }) {
         <Button disabled={cursors.length === 0} onClick={() => setCursors(cursors.slice(0, -1))}>Previous</Button>
         <Button disabled={!page.data?.hasNextPage} onClick={() => setCursors([...cursors, page.data!.cursor!])}>Next</Button></>}>
         {meaning ? <Loaded query={similar}>{hits => hits.length === 0 ? <Empty>Nothing similar was found. New objects can be searched after a few seconds.</Empty>
-          : <Rows items={hits.map(h => h.object)} columns={columns} badge={i => `${Math.round(hits[i].similarity * 100)} %`} />}</Loaded>
+          : <Rows items={hits.map(h => h.object)} type={type} badge={i => `${Math.round(hits[i].similarity * 100)} %`} />}</Loaded>
           : page.error ? <div className="p-5"><ErrorBox error={page.error} /></div> : !page.data ? <Loading />
-            : page.data.items.length === 0 ? <Empty>No object matches.</Empty> : <Rows items={page.data.items} columns={columns} sort={sort} onSort={p => { setSort(sort?.property === p ? { property: p, descending: !sort.descending } : { property: p, descending: false }); setCursors([]) }} />}
+            : page.data.items.length === 0 ? <Empty>No object matches.</Empty> : <Rows items={page.data.items} type={type} sort={sort} onSort={p => { setSort(sort?.property === p ? { property: p, descending: !sort.descending } : { property: p, descending: false }); setCursors([]) }} />}
       </Card>
       {creating && <Create type={type} onClose={() => setCreating(false)} />}
     </Page>
@@ -81,10 +80,21 @@ function Chip({ children, onRemove }: { children: React.ReactNode; onRemove: () 
   return <span className="inline-flex items-center gap-1.5 rounded-lg bg-surface-highest py-1 pl-3 pr-1.5 text-xs">{children}<button type="button" aria-label="Remove" onClick={onRemove} className="cursor-pointer rounded p-0.5 hover:bg-surface-bright"><X size={13} /></button></span>
 }
 
-function Rows({ items, columns, badge, sort, onSort }: { items: ObjectItem[]; columns: PropertyType[]; badge?: (i: number) => string; sort?: { property: string; descending: boolean } | null; onSort?: (property: string) => void }) {
-  const heads = columns.map(c => onSort && !['JSON', 'ARRAY', 'CODED', 'QUANTITY', 'GEO_POINT', 'BOOLEAN'].includes(c.dataType)
-    ? <button key={c.id} type="button" className="cursor-pointer hover:text-on-surface" onClick={() => onSort(c.apiName)}>{c.displayName}{sort?.property === c.apiName && (sort.descending ? ' ↓' : ' ↑')}</button> : c.displayName)
-  return <Table head={['Object', ...heads]}>{items.map((o, i) => (
+const COLUMNS = 6
+const UNSORTABLE = ['JSON', 'ARRAY', 'CODED', 'QUANTITY', 'GEO_POINT', 'BOOLEAN']
+
+/** The first properties that have a value here; what every object is called by already is left out. */
+function columnsOf(type: ObjectType, items: ObjectItem[]) {
+  const named = type.properties.find(p => items.every(o => showValue(o.properties[p.apiName]) === label(o)))
+  const filled = type.properties.filter(p => p !== named && items.some(o => o.properties[p.apiName] !== undefined && o.properties[p.apiName] !== null))
+  return { named, columns: filled.slice(0, COLUMNS) }
+}
+
+function Rows({ items, type, badge, sort, onSort }: { items: ObjectItem[]; type: ObjectType; badge?: (i: number) => string; sort?: { property: string; descending: boolean } | null; onSort?: (property: string) => void }) {
+  const { named, columns } = columnsOf(type, items)
+  const head = (c: PropertyType) => onSort && !UNSORTABLE.includes(c.dataType)
+    ? <button key={c.id} type="button" className="cursor-pointer hover:text-on-surface" onClick={() => onSort(c.apiName)}>{c.displayName}{sort?.property === c.apiName && (sort.descending ? ' ↓' : ' ↑')}</button> : c.displayName
+  return <Table head={[named ? head(named) : type.displayName, ...columns.map(head)]}>{items.map((o, i) => (
     <tr key={o.id}>
       <td className="whitespace-nowrap"><Link className="font-medium text-blue-300 hover:underline" to={`/objects/${o.id}`}>{label(o)}</Link>{badge && <span className="ml-2"><Badge>{badge(i)}</Badge></span>}</td>
       {columns.map(c => <td key={c.id} className="max-w-64 truncate" title={showValue(o.properties[c.apiName])}>{showValue(o.properties[c.apiName])}</td>)}

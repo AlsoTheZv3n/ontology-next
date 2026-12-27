@@ -1,0 +1,7 @@
+# Only for images that are built from the root (ingest)
+*
+!sdks/python
+!ingest
+**/__pycache__
+**/*.egg-info
+**/.pytest_cache

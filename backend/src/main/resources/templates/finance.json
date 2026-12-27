@@ -379,6 +379,22 @@
         "objectType": "Company"
       },
       {
+        "apiName": "eps_reported",
+        "displayName": "Earnings per share as reported to the market",
+        "description": "What the company announced for the quarter, often without one-time effects; compare it with the expected earnings",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "eps_estimate",
+        "displayName": "Expected earnings per share",
+        "description": "Average of what analysts expected before the announcement",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
         "apiName": "dividend_per_share",
         "displayName": "Dividend per share",
         "description": "Dividends declared in the period for one share",
@@ -539,6 +555,46 @@
           "merge": 0.97,
           "within": "is_officer_of"
         }
+      },
+      "Filing": {
+        "keys": [
+          {
+            "properties": [
+              "accessionNumber"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "MacroIndicator": {
+        "keys": [
+          {
+            "properties": [
+              "seriesId"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "Commodity": {
+        "keys": [
+          {
+            "properties": [
+              "code"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "Country": {
+        "keys": [
+          {
+            "properties": [
+              "isoCode"
+            ],
+            "merge": true
+          }
+        ]
       }
     }
   }

@@ -6,7 +6,7 @@ import { showAmount, showDay, showNumber, showValue } from '@/lib/format'
 import { api } from '@/lib/http'
 import { operatorName, useMetrics, useObjectTypes, type Operator } from '@/lib/schema'
 import type { Json, Metric, ScreenColumn, ScreenResult } from '@/lib/types'
-import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loaded, Loading, Page, Select, Table } from '@/ui'
+import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loading, Page, Select, Table } from '@/ui'
 import { FilterForm } from './Objects'
 
 interface Filter { property: string; operator: Operator; value: Json }
@@ -27,7 +27,8 @@ export default function Screener() {
   const [screen, setScreen] = useState<Screen | null>(null)
   const [offset, setOffset] = useState(0)
   const saved = useQuery({ queryKey: ['saved-searches'], queryFn: () => api<SavedSearch[]>('/api/v1/saved-searches'), select: l => l.filter(s => isScreen(s.query)) })
-  const first = types.data?.find(t => allMetrics.data?.some(m => m.objectType === t.apiName)) ?? types.data?.[0]
+  const own = (name: string) => allMetrics.data?.filter(m => m.objectType === name).length ?? 0
+  const first = types.data && allMetrics.data && [...types.data].sort((a, b) => own(b.apiName) - own(a.apiName))[0]
   const current: Screen | null = screen ?? (first ? { objectType: first.apiName, filters: [], conditions: [], columns: [], sortBy: null, descending: true } : null)
   const type = types.data?.find(t => t.apiName === current?.objectType)
   const metrics = (allMetrics.data ?? []).filter(m => !m.objectType || m.objectType === current?.objectType)
@@ -37,13 +38,14 @@ export default function Screener() {
   })
   const save = useMutation({ mutationFn: (f: FormData) => api('/api/v1/saved-searches', { body: { name: f.get('name'), query: current, shared: f.get('shared') === 'on' } }), onSuccess: () => queries.invalidateQueries({ queryKey: ['saved-searches'] }) })
   const forget = useMutation({ mutationFn: (id: string) => api(`/api/v1/saved-searches/${id}`, { method: 'DELETE' }), onSuccess: () => queries.invalidateQueries({ queryKey: ['saved-searches'] }) })
-  if (!current || !type) return <Page title="Screener"><Loaded query={types}>{() => <Card><Empty>There are no object types yet.</Empty></Card>}</Loaded></Page>
+  if (!types.data || !allMetrics.data) return <Page title="Screener">{types.error || allMetrics.error ? <ErrorBox error={types.error ?? allMetrics.error} /> : <Loading />}</Page>
+  if (!current || !type) return <Page title="Screener"><Card><Empty>There are no object types yet.</Empty></Card></Page>
   const change = (part: Partial<Screen>) => { setScreen({ ...current, ...part }); setOffset(0) }
   const name = (c: ScreenColumn) => `${metrics.find(m => m.apiName === c.metric)?.displayName ?? c.metric}${c.measure === 'CHANGE' ? ', change in a year' : ''}${c.frequency ? ` (${c.frequency.toLowerCase()})` : ''}`
   const rows = result.data
   return (
     <Page title="Screener" description="Finds objects by their properties and their last figures. Amounts are not converted between currencies." actions={
-      <Select aria-label="Object type" className="w-52" value={type.apiName} onChange={e => { setScreen({ objectType: e.target.value, filters: [], conditions: [], columns: [], sortBy: null, descending: true }); setOffset(0) }}>{types.data!.map(t => <option key={t.id} value={t.apiName}>{t.displayName}</option>)}</Select>}>
+      <Select aria-label="Object type" className="w-52" value={type.apiName} onChange={e => { setScreen({ objectType: e.target.value, filters: [], conditions: [], columns: [], sortBy: null, descending: true }); setOffset(0) }}>{types.data.map(t => <option key={t.id} value={t.apiName}>{t.displayName}</option>)}</Select>}>
       {saved.data && saved.data.length > 0 && <div className="flex flex-wrap gap-2">{saved.data.map(s => (
         <span key={s.id} className="inline-flex items-center gap-1 rounded-lg bg-surface-high pl-3 pr-1 text-sm">
           <button type="button" className="cursor-pointer py-1.5" onClick={() => { setScreen(s.query as unknown as Screen); setOffset(0) }}>{s.name}</button>

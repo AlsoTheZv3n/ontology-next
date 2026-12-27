@@ -46,6 +46,7 @@ company uses another one of the list, the first that has a value counts.
 | `operating_income` | `OperatingIncomeLoss` | | |
 | `net_income` | `NetIncomeLoss` | | |
 | `eps_diluted` | `EarningsPerShareDiluted` | | |
+| `eps_reported`, `eps_estimate` | | `stock/earnings`: `actual`, `estimate` | |
 | `dividend_per_share` | `CommonStockDividendsPerShareDeclared` | | |
 | `operating_cash_flow` | `NetCashProvidedByUsedInOperatingActivities` | | |
 | `capital_expenditure` | `PaymentsToAcquirePropertyPlantAndEquipment` | | |
@@ -54,8 +55,8 @@ company uses another one of the list, the first that has a value counts.
 | `stockholders_equity` | `StockholdersEquity` | | |
 | `long_term_debt` | `LongTermDebtNoncurrent`, `LongTermDebt` | | |
 | `cash` | `CashAndCashEquivalentsAtCarryingValue` | | |
-| `shares_outstanding` | `dei:EntityCommonStockSharesOutstanding` | `profile2.shareOutstanding`, in millions | |
-| `close_price` | | `quote.c` | |
+| `shares_outstanding` | `dei:EntityCommonStockSharesOutstanding` | | |
+| `close_price` | | `quote.c`, once the day is over | |
 | `market_cap` | | `profile2.marketCapitalization`, in millions | |
 | `indicator_value` | | | `observations.value` |
 

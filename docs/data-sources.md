@@ -11,17 +11,18 @@ made in December 2026, not legal advice; the linked terms count.
 | Passing on | No restriction on the page above | Not as a replacement for FRED itself | Not without a separate contract |
 | Attribution | None demanded; we name the source | A notice that the product uses the API without being endorsed, visible in the application, and a link to the terms | We name the source |
 | Limit | 10 requests per second. A `User-Agent` with the name of the company and an e-mail address is required. | No number published | 60 calls per minute on the free plan, 30 per second on every plan |
-| New data | Filings are accepted on business days from 6 a.m. to 10 p.m. Eastern Time | With each release: daily to annual | Depends on the endpoint |
+| New data | Filings are accepted on business days from 6 a.m. to 10 p.m. Eastern Time; the [interfaces](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) follow within about a minute | With each release: daily to annual | Depends on the endpoint |
 | Expected interval we use | 48 hours | 48 hours | 24 hours |
 
-**Finnhub:** showing its data to customers needs a contract with Finnhub first. Without one, use it for yourself only, or
-leave it out: the scenario works with EDGAR and FRED alone.
+**Finnhub:** only its page with prices was read for this table; the terms themselves could not be retrieved automatically.
+Whoever runs the ingestion has to read them and confirm that with `--accept-terms finnhub`. Showing its data to customers
+needs a contract with Finnhub first. Everything else works with EDGAR and FRED alone.
 
 ## Sources that stay out
 
 These have connectors in the older project `ontology`, but no terms on record that allow the use here. The ingestion
 package does not contain them. To add one, read its terms, fill in a column above, and set `terms_checked` in its
-definition; the command refuses to run a source without it.
+definition. A source without it only runs for someone who accepts its terms explicitly.
 
 | Source | Why |
 |---|---|

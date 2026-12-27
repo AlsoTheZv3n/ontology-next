@@ -6,7 +6,7 @@ WORKDIR /build
 COPY pom.xml .
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp dependency:go-offline -DskipTests
 COPY src ./src
-RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -DskipTests \
+RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -Dmaven.test.skip=true \
  && java -Djarmode=tools -jar target/*.jar extract --layers --launcher --destination /layers
 
 # The embedding model, from the revision that EmbeddingModelFiles names
