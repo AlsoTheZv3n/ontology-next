@@ -22,6 +22,7 @@ class FhirConnectorIT extends ConnectorTest {
     private final Map<String, Map<String, Map<String, Object>>> resources = new java.util.TreeMap<>();
     private final StubServer server = new StubServer();
     private String clock = "2026-01-01T08:00:00Z";
+    private int searchLimit = Integer.MAX_VALUE;
 
     @BeforeEach
     void data() {
@@ -71,7 +72,7 @@ class FhirConnectorIT extends ConnectorTest {
         return Map.of("coding", List.of(display == null ? Map.of("system", system, "code", code) : Map.of("system", system, "code", code, "display", display)));
     }
 
-    /** Pages of 25, whatever was asked for, with a {@code next} link as HAPI builds it. */
+    /** Pages of 25, whatever was asked for, with a {@code next} link as HAPI builds it. Like HAPI, it can end a search early. */
     private StubServer.Answer answer(java.net.URI address) {
         String path = address.getPath();
         Map<String, String> query = new HashMap<>();
@@ -83,6 +84,8 @@ class FhirConnectorIT extends ConnectorTest {
             return json(400, Map.of("resourceType", "OperationOutcome", "issue", List.of(Map.of("severity", "error", "diagnostics", "That is in the future"))));
         }
         List<Map<String, Object>> found = resources.getOrDefault(type, Map.of()).values().stream().filter(r -> ((Map<?, ?>) r.get("meta")).get("lastUpdated").toString().compareTo(since) >= 0).toList();
+        if (query.containsKey("_summary")) return json(200, Map.of("resourceType", "Bundle", "type", "searchset", "total", found.size()));
+        if (found.size() > searchLimit) found = found.subList(0, searchLimit);
         List<Object> links = new ArrayList<>(List.of(Map.of("relation", "self", "url", server.url(path))));
         if (from + 25 < found.size()) links.add(Map.of("relation", "next", "url", server.url("/fhir/" + type + "?from=" + (from + 25) + (since.isEmpty() ? "" : "&_lastUpdated=ge" + since))));
         return json(200, Map.of("resourceType", "Bundle", "type", "searchset", "link", links,
@@ -143,6 +146,28 @@ class FhirConnectorIT extends ConnectorTest {
         assertThat(values.valueStream().map(m -> m.at("/metric/apiName").asString() + " " + m.at("/latest/value").asString() + " " + m.at("/latest/unit").asString() + " " + m.at("/latest/reference").asString()).toList())
                 .containsExactlyInAnyOrder("loinc_4548_4 5.1 % Observation/l1", "loinc_8480_6 120 mm[Hg] Observation/b1", "loinc_8462_4 80 mm[Hg] Observation/b1");
         assertThat(tenant.api().get("/api/v1/metrics?objectType=Patient").json().get(0).path("sensitivity").asString()).isEqualTo("CLINICAL");
+    }
+
+    @Test
+    void a_search_that_the_server_ends_early_is_continued() {
+        resources.get("Condition").clear();
+        for (int i = 0; i < 40; i++) {
+            clock = "2026-01-01T09:%02d:00Z".formatted(i);
+            put("Condition", "x" + i, Map.of("subject", ref("Patient/p" + i), "code", coded("http://hl7.org/fhir/sid/icd-10", "I10", "Hypertension")));
+        }
+        resources.get("Organization").clear();
+        searchLimit = 15;
+        tenant.api().put("/api/v1/settings/medical-data", Map.of("syntheticOnly", true)).expect(200);
+        String id = tenant.api().post("/api/v1/connectors", body(Map.of("synthetic", true, "config", Map.of("url", server.url("/fhir"), "authToken", "t", "resourceTypes", List.of("Condition"))))).expect(201).json().path("id").asString();
+        assertThat(sync(id, Map.of()).path("status").asString()).isEqualTo("SUCCESS");
+        assertThat(count("Condition")).isEqualTo(40);
+
+        // Nothing is deleted if the server withholds records for good
+        clock = "2026-01-02T08:00:00Z";
+        for (int i = 0; i < 40; i++) put("Condition", "x" + i, Map.of("subject", ref("Patient/p" + i), "code", coded("http://hl7.org/fhir/sid/icd-10", "I10", "Hypertension")));
+        JsonNode failed = sync(id, Map.of("full", true));
+        assertThat(failed.path("status").asString() + " " + failed.path("error").asString()).contains("15 of 40 records of the type Condition");
+        assertThat(count("Condition")).isEqualTo(40);
     }
 
     @Test

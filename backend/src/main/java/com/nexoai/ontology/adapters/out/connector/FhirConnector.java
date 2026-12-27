@@ -15,6 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.net.URI;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -91,25 +92,50 @@ class FhirConnector implements DataSourceConnector {
         int size = config.number("pageSize", 200, 1, 1_000);
         boolean complete = cursor == null;
         for (String type : resourceTypes(config)) {
-            Map<String, String> query = new LinkedHashMap<>(Map.of("_count", String.valueOf(size)));
-            String last = since.path(type).asString(null);
-            if (last != null) query.put("_lastUpdated", "ge" + last);
-            String url = RestApiConnector.with(base(config) + "/" + type, query);
-            for (int page = 0; url != null; page++) {
-                if (page >= MAX_PAGES) throw new ConnectorException("The server returned more than " + MAX_PAGES + " pages");
-                JsonNode bundle = get(session, url);
-                if (!bundle.path("resourceType").asString("").equals("Bundle")) throw new ConnectorException("The server did not answer with a Bundle for " + type);
-                for (JsonNode entry : bundle.path("entry")) {
-                    if (!(entry.path("resource") instanceof ObjectNode resource) || !resource.path("resourceType").asString("").equals(type)) continue;   // hints of the server
-                    String updated = resource.path("meta").path("lastUpdated").asString(null);
-                    if (updated != null) newest.put(type, RestApiConnector.later(newest.path(type).asString(null), updated));
-                    String id = resource.path("id").asString("");
-                    sink.accept(new SourceRow(id.isEmpty() ? null : type + "/" + id, resource));
-                }
-                url = next(session, url, bundle);
+            String address = base(config) + "/" + type, from = since.path(type).asString(null);
+            long expected = count(session, address, from);
+            Set<String> seen = new HashSet<>();
+            while (true) {
+                int before = seen.size();
+                Map<String, String> query = new LinkedHashMap<>(Map.of("_count", String.valueOf(size), "_sort", "_lastUpdated"));
+                if (from != null) query.put("_lastUpdated", "ge" + from);
+                search(session, type, RestApiConnector.with(address, query), seen, newest, sink);
+                if (seen.size() >= expected) break;
+                // Servers end a long search early without saying so. The next one begins where it ended.
+                from = newest.path(type).asString(null);
+                if (seen.size() == before || from == null) throw new ConnectorException("The server returned " + seen.size() + " of " + expected + " records of the type " + type);
             }
         }
         return new Fetched(newest.isEmpty() ? cursor : newest.toString(), complete);
+    }
+
+    private void search(HttpReader.Session session, String type, String first, Set<String> seen, ObjectNode newest, Sink sink) {
+        String url = first;
+        for (int page = 0; url != null; page++) {
+            if (page >= MAX_PAGES) throw new ConnectorException("The server returned more than " + MAX_PAGES + " pages");
+            JsonNode bundle = get(session, url);
+            if (!bundle.path("resourceType").asString("").equals("Bundle")) throw new ConnectorException("The server did not answer with a Bundle for " + type);
+            for (JsonNode entry : bundle.path("entry")) {
+                if (!(entry.path("resource") instanceof ObjectNode resource) || !resource.path("resourceType").asString("").equals(type)) continue;   // hints of the server
+                String updated = resource.path("meta").path("lastUpdated").asString(null);
+                if (updated != null) newest.put(type, RestApiConnector.later(newest.path(type).asString(null), updated));
+                String id = resource.path("id").asString("");
+                if (id.isEmpty()) sink.accept(new SourceRow(null, resource));
+                else if (seen.add(id)) sink.accept(new SourceRow(type + "/" + id, resource));
+            }
+            url = next(session, url, bundle);
+        }
+    }
+
+    /** How many records there are, or 0 if the server does not say. */
+    private long count(HttpReader.Session session, String address, String since) {
+        Map<String, String> query = new LinkedHashMap<>(Map.of("_summary", "count"));
+        if (since != null) query.put("_lastUpdated", "ge" + since);
+        try {
+            return get(session, RestApiConnector.with(address, query)).path("total").asLong(0);
+        } catch (ConnectorException e) {
+            return 0;   // if it is not only this question that the server refuses, the search says so
+        }
     }
 
     private static String next(HttpReader.Session session, String current, JsonNode bundle) {

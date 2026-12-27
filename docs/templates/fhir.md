@@ -53,7 +53,9 @@ other systems, enter the link `narrower_than`.
 ```
 
 Credentials as for [`REST_API`](../connectors.md). Without `resourceTypes`, all of the table are loaded. The first load is a
-complete one; later ones ask with `_lastUpdated` for what changed. `{"full": true}` finds deletions.
+complete one; later ones ask with `_lastUpdated` for what changed. The number of records that
+the server names is compared with what arrived: some servers end a long search early without saying so. Then the search is
+continued, and if that does not help, the load fails instead of taking the missing records for deleted ones. `{"full": true}` finds deletions.
 
 ## Invented patients to try it
 
