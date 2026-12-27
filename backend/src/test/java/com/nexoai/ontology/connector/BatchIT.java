@@ -66,6 +66,30 @@ class BatchIT extends ConnectorTest {
     }
 
     @Test
+    void one_object_by_the_id_it_has_elsewhere() {
+        String path = "/api/v1/objects?objectType=Company&externalId=a%2F1&source=edgar";
+        tenant.api().get(path).expect(404);
+        String id = tenant.api().put(path, Map.of("name", "Alpha", "cik", "1")).expect(200).json().path("id").asString();
+        JsonNode again = tenant.api().put(path, Map.of("name", "Alpha AG")).expect(200).json();
+        assertThat(again.path("id").asString()).isEqualTo(id);
+        assertThat(again.path("properties").toString()).as("the whole record").isEqualTo("{\"name\":\"Alpha AG\"}");
+        assertThat(tenant.api().get(path).expect(200).json().path("id").asString()).isEqualTo(id);
+        tenant.api().get("/api/v1/objects?objectType=Company&externalId=a%2F1").expect(404);   // another number range
+        tenant.api().put("/api/v1/objects?objectType=Company&externalId=2&source=nobody", Map.of("name", "x")).expect(404);
+        tenant.api().put(path, Map.of("cik", "1")).expect(422);
+        assertThat(ownerJdbc.queryForObject("SELECT source_name FROM property_lineage WHERE object_id = ?::uuid AND new_value LIKE '%AG%'", String.class, id)).isEqualTo("edgar");
+    }
+
+    @Test
+    void the_schema_can_be_taken_to_another_workspace() {
+        JsonNode schema = tenant.api().get("/api/v1/ontology/schema").expect(200).json();
+        TestTenant other = newTenant();
+        assertThat(other.api().post("/api/v1/ontology/schema", schema.toString()).expect(200).json().path("created").size()).isEqualTo(3);
+        assertThat(other.api().get("/api/v1/ontology/schema").expect(200).json()).isEqualTo(schema);
+        newUser(tenant, Role.VIEWER).post("/api/v1/ontology/schema", schema.toString()).expect(403);
+    }
+
+    @Test
     void the_same_batch_twice_changes_nothing() {
         Object[] items = {item("Person", "p1", Map.of("name", "Ann"), List.of(officer("c1", "CEO"))), item("Company", "c1", Map.of("name", "Alpha", "cik", "1"), List.of())};
         assertCounts(send(Map.of(), items), 2, 0, 0, 1, 0, 0);

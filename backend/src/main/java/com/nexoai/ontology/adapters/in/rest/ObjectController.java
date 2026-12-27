@@ -1,10 +1,16 @@
 package com.nexoai.ontology.adapters.in.rest;
 
 import com.nexoai.ontology.adapters.in.graphql.ObjectView;
+import com.nexoai.ontology.core.connector.DataSource;
+import com.nexoai.ontology.core.connector.DataSourceStore;
+import com.nexoai.ontology.core.connector.PushService;
+import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.LinkService;
 import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.object.ObjectWriter;
+import com.nexoai.ontology.core.object.ObjectWriter.SourceRecord;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -16,6 +22,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -32,6 +39,9 @@ public class ObjectController {
     private final ObjectWriter writer;
     private final ObjectStore objects;
     private final LinkService links;
+    private final SchemaCatalog schema;
+    private final DataSourceStore sources;
+    private final PushService push;
 
     public record CreateObject(@NotBlank String objectType, @NotNull JsonNode properties) {}
 
@@ -42,6 +52,30 @@ public class ObjectController {
     @ResponseStatus(HttpStatus.CREATED)
     public ObjectView create(@Valid @RequestBody CreateObject body) {
         return ObjectView.of(writer.create(body.objectType(), body.properties(), ChangeSource.USER));
+    }
+
+    /**
+     * Creates or updates an object by the id it has in another system.
+     *
+     * @param source     name of a data source of type PUSH; without one, the ids are common to all callers that leave it out
+     * @param properties the whole record; what was there before and is missing now is removed
+     */
+    @PutMapping("/api/v1/objects")
+    @PreAuthorize("hasAuthority('objects:write')")
+    public ObjectView upsert(@RequestParam String objectType, @RequestParam String externalId, @RequestParam(required = false) String source,
+                             @RequestBody JsonNode properties) {
+        DataSource from = push.source(source, null);
+        return ObjectView.of(writer.upsert(objectType, from == null ? null : from.id(), new SourceRecord(externalId, properties),
+                from == null ? ChangeSource.USER : ChangeSource.connector(from.id(), from.apiName())));
+    }
+
+    /** Finds an object by the id it has in another system. */
+    @GetMapping("/api/v1/objects")
+    @PreAuthorize("hasAuthority('objects:read')")
+    public ObjectView find(@RequestParam String objectType, @RequestParam String externalId, @RequestParam(required = false) String source) {
+        UUID sourceId = source == null ? null : sources.byName(source).orElseThrow(() -> OntologyException.notFound("Data source", source)).id();
+        return objects.byExternalId(schema.type(objectType).id(), sourceId, externalId).map(ObjectView::of)
+                .orElseThrow(() -> OntologyException.notFound(objectType, externalId));
     }
 
     @GetMapping("/api/v1/objects/{id}")

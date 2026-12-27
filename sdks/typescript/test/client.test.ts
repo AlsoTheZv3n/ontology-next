@@ -1,118 +1,79 @@
-import { describe, it, expect } from "vitest";
-import { NexoClient, NexoApiError } from "../src/NexoClient";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { NexoApiError, NexoClient } from "../src/index.js";
 
-/**
- * Offline tests — no live backend required. We inject a custom fetch
- * implementation that simulates backend responses so CI doesn't need to
- * stand up the JVM + Postgres stack just to run these.
- */
+interface Call { method: string; url: URL; headers: Record<string, string>; body: string | undefined }
 
-function mockFetch(responses: Array<{
-  match?: (url: string, init?: RequestInit) => boolean;
-  status: number;
-  json?: unknown;
-  text?: string;
-}>): typeof fetch {
-  let i = 0;
-  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === "string" ? input : input.toString();
-    const r = responses.find(x => !x.match || x.match(url, init)) ?? responses[i++];
-    return {
-      ok: r.status >= 200 && r.status < 300,
-      status: r.status,
-      json: async () => r.json ?? {},
-      text: async () => r.text ?? "",
-    } as Response;
-  }) as typeof fetch;
+/** A client whose requests get the given answers in turn. */
+function client(...answers: (Response | (() => Response))[]) {
+  const calls: Call[] = [];
+  const fetchImpl = (async (url: string, init: RequestInit) => {
+    calls.push({ method: init.method!, url: new URL(url), headers: init.headers as Record<string, string>, body: init.body as string | undefined });
+    const answer = answers.length > 1 ? answers.shift()! : answers[0];
+    return typeof answer === "function" ? answer() : answer.clone();
+  }) as unknown as typeof fetch;
+  return { nexo: new NexoClient({ baseUrl: "http://server/", token: "nexo_key", fetch: fetchImpl }), calls, fetchImpl };
 }
 
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers });
+
+afterEach(() => { vi.useRealTimers(); });
+
 describe("NexoClient", () => {
-  it("login posts credentials and stores the returned token", async () => {
-    let capturedBody: string | undefined;
-    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      capturedBody = init?.body as string;
-      return {
-        ok: true, status: 200,
-        json: async () => ({ token: "jwt-abc" }),
-      } as Response;
-    }) as typeof fetch;
-
-    const client = await NexoClient.login("http://localhost:8081",
-      "alice@demo.ai", "pw", fetchImpl);
-
-    expect(capturedBody).toBeDefined();
-    const parsed = JSON.parse(capturedBody!);
-    expect(parsed.email).toBe("alice@demo.ai");
-    expect(parsed.password).toBe("pw");
-    // Following request should carry the bearer token
-    let authHeader: string | undefined;
-    (client as any).fetchImpl = (async (_u: unknown, init?: RequestInit) => {
-      authHeader = (init?.headers as Record<string, string>)?.authorization;
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
-    }) as typeof fetch;
-    await client.rest("/ping");
-    expect(authHeader).toBe("Bearer jwt-abc");
+  it("sends token, address and body", async () => {
+    const { nexo, calls } = client(json({ id: "1" }));
+    await nexo.upsertObject("Company", "a/b c", { name: "Zoë" }, "edgar");
+    expect(calls[0].method + " " + calls[0].url).toBe("PUT http://server/api/v1/objects?objectType=Company&externalId=a%2Fb+c&source=edgar");
+    expect(calls[0].headers.authorization).toBe("Bearer nexo_key");
+    expect(calls[0].body).toBe('{"name":"Zoë"}');
+    await nexo.getObject("1");
+    expect(calls[1].headers["content-type"]).toBeUndefined();
   });
 
-  it("login throws NexoApiError on non-2xx", async () => {
-    const fetchImpl = mockFetch([{ status: 401 }]);
-    await expect(NexoClient.login("http://h", "a", "b", fetchImpl))
-      .rejects.toThrow(NexoApiError);
+  it("logs in", async () => {
+    const { fetchImpl, calls } = client(json({ accessToken: "jwt" }), json([]));
+    const nexo = await NexoClient.login("http://server", { tenant: "acme", email: "a@x.ch", password: "p" }, fetchImpl);
+    await nexo.listObjectTypes();
+    expect(JSON.parse(calls[0].body!)).toEqual({ tenant: "acme", email: "a@x.ch", password: "p" });
+    expect(calls[1].headers.authorization).toBe("Bearer jwt");
   });
 
-  it("gql throws NexoApiError when response contains errors", async () => {
-    const client = new NexoClient({
-      baseUrl: "http://h", token: "t",
-      fetch: mockFetch([{ status: 200, json: { errors: [{ message: "boom" }] } }]),
-    });
-    await expect(client.gql("{ x }")).rejects.toThrow(/boom/);
+  it("reports problems with code and details", async () => {
+    const errors = [{ field: "name", message: "is required" }];
+    await expect(client(json({ detail: "Does not fit", code: "VALIDATION_FAILED", errors }, 422)).nexo.createObject("Company", {}))
+      .rejects.toMatchObject({ status: 422, code: "VALIDATION_FAILED", details: errors, message: "Does not fit" });
+    await expect(client(new Response("<html>", { status: 502 })).nexo.getObject("1")).rejects.toMatchObject({ status: 502, message: "HTTP 502" });
+    await expect(client(json({ errors: [{ message: "No type", extensions: { code: "NOT_FOUND" } }] })).nexo.countObjects("X")).rejects.toBeInstanceOf(NexoApiError);
+    expect(await client(json({ code: "NOT_FOUND" }, 404)).nexo.findObject("Company", "1")).toBeNull();
+    await expect(client(json({ code: "FORBIDDEN" }, 403)).nexo.findObject("Company", "1")).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("semanticSearch unwraps the GraphQL envelope", async () => {
-    const client = new NexoClient({
-      baseUrl: "http://h", token: "t",
-      fetch: mockFetch([{
-        status: 200,
-        json: { data: { semanticSearch: [
-          { id: "o1", score: 0.92, properties: { name: "Acme" } },
-        ]}},
-      }]),
-    });
-    const hits = await client.semanticSearch("query", 3);
-    expect(hits).toHaveLength(1);
-    expect(hits[0].id).toBe("o1");
+  it("waits when asked to, and repeats only what can be repeated", async () => {
+    vi.useFakeTimers();
+    const { nexo, calls } = client(json({}, 429, { "retry-after": "7" }), json({}, 503), json({ id: "1" }));
+    const answer = nexo.getObject("1");
+    await vi.advanceTimersByTimeAsync(6900);
+    expect(calls).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2200);
+    expect(await answer).toEqual({ id: "1" });
+    const create = client(json({}, 503));
+    await expect(create.nexo.createObject("Company", {})).rejects.toMatchObject({ status: 503 });
+    expect(create.calls).toHaveLength(1);
   });
 
-  it("agentChat unwraps the GraphQL envelope", async () => {
-    const client = new NexoClient({
-      baseUrl: "http://h", token: "t",
-      fetch: mockFetch([{
-        status: 200,
-        json: { data: { agentChat: { message: "42", toolCalls: [{ tool: "countObjects" }] }}},
-      }]),
-    });
-    const r = await client.agentChat("how many?");
-    expect(r.message).toBe("42");
-    expect(r.toolCalls[0].tool).toBe("countObjects");
+  it("pushes in portions and adds up the counts", async () => {
+    const { nexo, calls } = client(() => json({ created: 1, rejected: 1, rejections: [{ index: 3, reasons: [] }] }));
+    const result = await nexo.pushObjects(Array.from({ length: 5010 }, (_, i) => ({ externalId: `${i}` })), { source: "edgar" });
+    expect(calls.map(c => c.body!.split("\n").length)).toEqual([5000, 10]);
+    expect(calls[0].headers["content-type"]).toBe("application/x-ndjson");
+    expect(result).toEqual({ created: 2, unchanged: 0, rejected: 2, rejections: [{ index: 3, reasons: [] }, { index: 5003, reasons: [] }] });
   });
 
-  it("rest raises NexoApiError on non-2xx with body text", async () => {
-    const client = new NexoClient({
-      baseUrl: "http://h", token: "t",
-      fetch: mockFetch([{ status: 500, text: "internal boom" }]),
-    });
-    await expect(client.rest("/nope")).rejects.toMatchObject({
-      status: 500,
-      body: "internal boom",
-    });
-  });
-
-  it("baseUrl trailing slash is normalized", () => {
-    const client = new NexoClient({ baseUrl: "http://h/", token: "t" });
-    expect((client as any).baseUrl).toBe("http://h");
-  });
-
-  it("constructor rejects missing baseUrl", () => {
-    expect(() => new NexoClient({ baseUrl: "" })).toThrow();
+  it("iterates over all pages", async () => {
+    const page = (id: string, cursor: string | null) => json({ data: { searchObjects: { items: [{ id }], hasNextPage: cursor !== null, cursor } } });
+    const { nexo, calls } = client(page("1", "c"), page("2", null));
+    const ids: string[] = [];
+    for await (const object of nexo.iterateObjects("Company")) ids.push(object.id);
+    expect(ids).toEqual(["1", "2"]);
+    expect(calls.map(c => JSON.parse(c.body!).variables.pagination.cursor)).toEqual([null, "c"]);
   });
 });
