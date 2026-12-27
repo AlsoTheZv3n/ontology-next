@@ -9,10 +9,18 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.time.Clock;
+
 @Configuration
 @EnableAsync
 @EnableScheduling
 public class AsyncConfig {
+
+    /** Replaced in tests that let time pass. */
+    @Bean
+    public Clock clock() {
+        return Clock.systemUTC();
+    }
 
     /** Hands tenant and authentication of the caller to every task on a Spring executor. */
     @Bean

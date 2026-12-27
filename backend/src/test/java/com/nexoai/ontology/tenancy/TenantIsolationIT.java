@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -98,11 +100,12 @@ class TenantIsolationIT extends IntegrationTest {
     void background_jobs_learn_only_identifiers_of_other_tenants() {
         TestTenant a = newTenant();
         UUID source = TenantContext.callAs(a.id(), "test", () -> appJdbc.queryForObject("""
-                INSERT INTO data_source_definitions (api_name, display_name, connector_type, config, is_active)
-                VALUES ('crm', 'CRM', 'CSV', '{}', true) RETURNING id
+                INSERT INTO data_source_definitions (api_name, display_name, connector_type, config, is_active, next_run_at)
+                VALUES ('crm', 'CRM', 'CSV', '{}', true, '2999-01-01') RETURNING id
                 """, UUID.class));
 
-        assertThat(systemWork.activeDataSources()).contains(new SystemWork.Item(a.id(), source));
+        assertThat(systemWork.claimSyncs(Instant.parse("2999-01-02T00:00:00Z"), 100, Duration.ofMinutes(1)))
+                .contains(new SystemWork.Item(a.id(), source));
         ownerJdbc.update("UPDATE data_source_definitions SET is_active = false WHERE id = ?", source);
     }
 

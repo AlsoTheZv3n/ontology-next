@@ -2,9 +2,8 @@ package com.nexoai.ontology.core.net;
 
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.net.Inet4Address;
@@ -13,20 +12,33 @@ import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Decides which hosts the server contacts on behalf of a tenant: connectors, webhooks and
  * notification channels. Only public addresses are allowed, so nobody can reach the database, a
  * metadata service or the internal network through them. A deployment can release single hosts.
  */
-@ConfigurationProperties("nexo.outbound")
 public record OutboundPolicy(
         /** Host names or addresses that may resolve to a private address. */
-        @DefaultValue List<String> allowedPrivateHosts) {
+        List<String> allowedPrivateHosts,
+        /** Hosts of the platform's own database and cache. They are refused even when they are public. */
+        List<String> platformHosts) {
+
+    private static final Pattern JDBC_HOST = Pattern.compile("jdbc:postgresql://([^/:?,]+)");
 
     @Configuration
-    @EnableConfigurationProperties(OutboundPolicy.class)
-    static class Registration {}
+    static class Registration {
+        @Bean
+        OutboundPolicy outboundPolicy(@Value("${nexo.outbound.allowed-private-hosts:}") List<String> allowed,
+                                      @Value("${spring.datasource.url}") String database,
+                                      @Value("${spring.data.redis.host}") String redis) {
+            Matcher host = JDBC_HOST.matcher(database);
+            return new OutboundPolicy(allowed.stream().map(h -> h.trim().toLowerCase(Locale.ROOT)).toList(),
+                    host.find() ? List.of(host.group(1), redis) : List.of(redis));
+        }
+    }
 
     /** Resolves a host and returns its addresses, all of which are allowed. */
     public InetAddress[] resolve(String host) throws UnknownHostException {
@@ -34,7 +46,7 @@ public record OutboundPolicy(
         InetAddress[] addresses = InetAddress.getAllByName(name);
         if (allowedPrivateHosts.contains(name)) return addresses;
         for (InetAddress address : addresses) {
-            if (!isPublic(address)) throw blocked(host);
+            if (!isPublic(address) || isPlatform(address)) throw blocked(host);
         }
         return addresses;
     }
@@ -51,12 +63,23 @@ public record OutboundPolicy(
 
     /** For an address that was resolved elsewhere, right before the connection is made. */
     public void checkAddress(String host, InetAddress address) {
-        if (!isPublic(address) && !allowedPrivateHosts.contains(host.toLowerCase(Locale.ROOT))) throw blocked(host);
+        if ((!isPublic(address) || isPlatform(address)) && !allowedPrivateHosts.contains(host.toLowerCase(Locale.ROOT))) throw blocked(host);
+    }
+
+    private boolean isPlatform(InetAddress address) {
+        for (String host : platformHosts) {
+            try {
+                if (List.of(InetAddress.getAllByName(host)).contains(address)) return true;
+            } catch (UnknownHostException e) {
+                // A host that does not resolve cannot be the one that is contacted
+            }
+        }
+        return false;
     }
 
     private static OntologyException blocked(String host) {
         return new OntologyException(ErrorCode.VALIDATION_FAILED, "The host " + host
-                + " is not public. The operator can allow it with OUTBOUND_ALLOWED_PRIVATE_HOSTS.");
+                + " is not a public address. The operator can allow it with OUTBOUND_ALLOWED_PRIVATE_HOSTS.");
     }
 
     static boolean isPublic(InetAddress address) {

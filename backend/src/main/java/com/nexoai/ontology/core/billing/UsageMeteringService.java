@@ -38,6 +38,10 @@ public class UsageMeteringService {
         return summary;
     }
 
+    public void record(String eventType, UUID resourceId) {
+        jdbcTemplate.update("INSERT INTO usage_events (event_type, resource_id) VALUES (?, ?)", eventType, resourceId);
+    }
+
     public void checkLimit(UUID tenantId, String limitType) {
         var planRow = jdbcTemplate.queryForMap(
                 """

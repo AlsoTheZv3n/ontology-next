@@ -18,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class OutboundHttpTest {
 
     private final StubServer server = new StubServer();
-    private final OutboundHttp strict = new OutboundHttp(new OutboundPolicy(List.of()));
-    private final OutboundHttp relaxed = new OutboundHttp(new OutboundPolicy(List.of("localhost")));
+    private final OutboundHttp strict = new OutboundHttp(new OutboundPolicy(List.of(), List.of()));
+    private final OutboundHttp relaxed = new OutboundHttp(new OutboundPolicy(List.of("localhost"), List.of()));
 
     @AfterEach
     void stop() {
@@ -50,7 +50,7 @@ class OutboundHttpTest {
 
     @Test
     void names_are_resolved_before_the_decision() {
-        assertThatThrownBy(() -> strict.get(server.url("/"), Map.of(), Duration.ofSeconds(1), 100)).hasMessageContaining("not public");
+        assertThatThrownBy(() -> strict.get(server.url("/"), Map.of(), Duration.ofSeconds(1), 100)).hasMessageContaining("not a public address");
         assertThat(server.requests()).isEmpty();
         server.otherwise(200, "ok");
         assertThat(relaxed.get(server.url("/"), Map.of(), Duration.ofSeconds(1), 100).body()).isEqualTo("ok");
@@ -59,7 +59,7 @@ class OutboundHttpTest {
     @Test
     void redirects_are_checked_like_the_first_address() {
         server.answer(r -> new StubServer.Answer(302, "", Map.of("Location", "http://127.0.0.1:1/secret")));
-        assertThatThrownBy(() -> relaxed.get(server.url("/"), Map.of(), Duration.ofSeconds(1), 100)).hasMessageContaining("not public");
+        assertThatThrownBy(() -> relaxed.get(server.url("/"), Map.of(), Duration.ofSeconds(1), 100)).hasMessageContaining("not a public address");
         server.answer(r -> r.path().equals("/a") ? new StubServer.Answer(302, "", Map.of("Location", "/b")) : new StubServer.Answer(200, r.path(), Map.of()));
         assertThat(relaxed.get(server.url("/a"), Map.of("X-Key", "k"), Duration.ofSeconds(1), 100).body()).isEqualTo("/b");
         server.answer(r -> new StubServer.Answer(302, "", Map.of("Location", "/loop")));

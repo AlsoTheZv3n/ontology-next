@@ -21,3 +21,6 @@ nexo:
     allowed-private-hosts: localhost
   jobs:
     poll-interval: 50ms
+  sync:
+    poll-interval: 100ms
+    batch-size: 50

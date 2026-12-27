@@ -1,86 +1,181 @@
 package com.nexoai.ontology.adapters.in.rest;
 
-import org.springframework.security.access.prepost.PreAuthorize;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.adapters.out.persistence.entity.DataSourceDefinitionEntity;
-import com.nexoai.ontology.adapters.out.persistence.entity.SyncResultLogEntity;
-import com.nexoai.ontology.core.connector.*;
+import com.nexoai.ontology.core.connector.ColumnMapping;
+import com.nexoai.ontology.core.connector.ConnectorService;
+import com.nexoai.ontology.core.connector.ConnectorService.Inspection;
+import com.nexoai.ontology.core.connector.ConnectorService.Settings;
+import com.nexoai.ontology.core.connector.ConnectorType;
+import com.nexoai.ontology.core.connector.DataSource;
+import com.nexoai.ontology.core.connector.DataSourceStore;
+import com.nexoai.ontology.core.connector.DataSourceStore.RejectedRecord;
+import com.nexoai.ontology.core.connector.LinkMapping;
+import com.nexoai.ontology.core.connector.SyncRun;
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+/** Data sources. Secrets in {@code config} come back masked; a masked or missing secret keeps its value in an update. */
 @RestController
 @RequestMapping("/api/v1/connectors")
 @RequiredArgsConstructor
 public class ConnectorController {
 
-    private final ConnectorService connectorService;
-    private final ObjectMapper objectMapper;
+    public record CreateRequest(
+            @NotBlank @Pattern(regexp = "[A-Za-z][A-Za-z0-9_-]{0,99}") String apiName,
+            @Size(max = 255) String displayName,
+            @NotNull ConnectorType connectorType,
+            @NotBlank String targetObjectType,
+            ObjectNode config,
+            Map<String, @NotNull ColumnMapping> columnMapping,
+            List<@NotNull LinkMapping> linkMappings,
+            @Size(max = 100) String syncIntervalCron,
+            @Size(max = 255) String sourceTable,
+            Boolean deleteMissing,
+            @Min(0) @Max(10_000) Integer priority) {}
+
+    public record UpdateRequest(
+            @Size(min = 1, max = 255) String displayName,
+            ObjectNode config,
+            Map<String, @NotNull ColumnMapping> columnMapping,
+            List<@NotNull LinkMapping> linkMappings,
+            @Size(max = 100) String syncIntervalCron,
+            @Size(max = 255) String sourceTable,
+            Boolean deleteMissing,
+            @Min(0) @Max(10_000) Integer priority,
+            Boolean isActive) {}
+
+    public record InspectRequest(@NotNull ConnectorType connectorType, @NotNull ObjectNode config) {}
+
+    public record SyncRequest(boolean full, boolean allowMassDelete) {}
+
+    public record TestResponse(boolean success, String message) {}
+
+    /** @param running whether the source is being loaded right now */
+    public record Response(UUID id, String apiName, String displayName, ConnectorType connectorType, String targetObjectType,
+                           ObjectNode config, Map<String, ColumnMapping> columnMapping, List<LinkMapping> linkMappings,
+                           String syncIntervalCron, String sourceTable, boolean deleteMissing, int priority, boolean isActive,
+                           boolean running, int consecutiveFailures, Instant nextRunAt, Instant lastSyncedAt, Instant createdAt) {}
+
+    private final ConnectorService service;
+    private final DataSourceStore store;
+    private final SchemaCatalog schema;
 
     @PostMapping
-    @SuppressWarnings("unchecked")
+    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('connectors:manage')")
-    public ResponseEntity<DataSourceDefinitionEntity> create(@RequestBody Map<String, Object> request) {
-        String apiName = (String) request.get("apiName");
-        String displayName = (String) request.get("displayName");
-        ConnectorType connectorType = ConnectorType.valueOf((String) request.get("connectorType"));
-        String targetObjectType = (String) request.get("targetObjectType");
-        JsonNode configNode = objectMapper.valueToTree(request.get("config"));
-        Map<String, String> columnMapping = (Map<String, String>) request.get("columnMapping");
-        String syncIntervalCron = (String) request.get("syncIntervalCron");
-
-        var created = connectorService.createDataSource(apiName, displayName, connectorType,
-                targetObjectType, configNode, columnMapping, syncIntervalCron);
-        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    public Response create(@Valid @RequestBody CreateRequest r) {
+        return response(service.create(r.apiName(), r.connectorType(), r.targetObjectType(), new Settings(r.displayName(), r.config(),
+                r.columnMapping(), r.linkMappings(), r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), null)));
     }
 
     @GetMapping
     @PreAuthorize("hasAuthority('connectors:read')")
-    public ResponseEntity<List<DataSourceDefinitionEntity>> getAll() {
-        return ResponseEntity.ok(connectorService.getAllDataSources());
+    public List<Response> list() {
+        return service.all().stream().map(this::response).toList();
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('connectors:read')")
-    public ResponseEntity<DataSourceDefinitionEntity> getById(@PathVariable UUID id) {
-        return ResponseEntity.ok(connectorService.getDataSource(id));
+    public Response get(@PathVariable UUID id) {
+        return response(service.get(id));
+    }
+
+    @PatchMapping("/{id}")
+    @PreAuthorize("hasAuthority('connectors:manage')")
+    public Response update(@PathVariable UUID id, @Valid @RequestBody UpdateRequest r) {
+        return response(service.update(id, new Settings(r.displayName(), r.config(), r.columnMapping(), r.linkMappings(),
+                r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), r.isActive())));
     }
 
     @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('connectors:manage')")
-    public ResponseEntity<Void> delete(@PathVariable UUID id) {
-        connectorService.deleteDataSource(id);
-        return ResponseEntity.noContent().build();
+    public void delete(@PathVariable UUID id) {
+        service.delete(id);
     }
 
     @PostMapping("/{id}/test")
     @PreAuthorize("hasAuthority('connectors:manage')")
-    public ResponseEntity<ConnectionTestResult> testConnection(@PathVariable UUID id) {
-        return ResponseEntity.ok(connectorService.testConnection(id));
+    public TestResponse test(@PathVariable UUID id) {
+        service.get(id);
+        try {
+            return new TestResponse(true, service.test(id));
+        } catch (OntologyException e) {
+            return new TestResponse(false, e.getMessage());
+        }
     }
 
+    /** Queues a load. Its progress is in {@code GET /{id}/runs/{runId}}. */
     @PostMapping("/{id}/sync")
+    @ResponseStatus(HttpStatus.ACCEPTED)
     @PreAuthorize("hasAuthority('connectors:manage')")
-    public ResponseEntity<SyncResult> triggerSync(@PathVariable UUID id) {
-        return ResponseEntity.ok(connectorService.triggerSync(id));
+    public SyncRun sync(@PathVariable UUID id, @RequestBody(required = false) SyncRequest r) {
+        return service.requestSync(id, r == null ? new SyncRun.Options(false, false) : new SyncRun.Options(r.full(), r.allowMassDelete()));
     }
 
-    @GetMapping("/{id}/sync-log")
+    @GetMapping("/{id}/runs")
     @PreAuthorize("hasAuthority('connectors:read')")
-    public ResponseEntity<List<SyncResultLogEntity>> getSyncLog(@PathVariable UUID id,
-                                                                 @RequestParam(defaultValue = "20") int limit) {
-        return ResponseEntity.ok(connectorService.getSyncLog(id, limit));
+    public List<SyncRun> runs(@PathVariable UUID id, @RequestParam(defaultValue = "20") int limit) {
+        service.get(id);
+        return store.runs(id, limit);
+    }
+
+    @GetMapping("/{id}/runs/{runId}")
+    @PreAuthorize("hasAuthority('connectors:read')")
+    public SyncRun run(@PathVariable UUID id, @PathVariable UUID runId) {
+        return store.run(id, runId);
+    }
+
+    /** Records that did not fit, with the reasons. */
+    @GetMapping("/{id}/rejected-records")
+    @PreAuthorize("hasAuthority('connectors:manage')")
+    public List<RejectedRecord> rejected(@PathVariable UUID id, @RequestParam(defaultValue = "100") int limit) {
+        service.get(id);
+        return store.rejected(id, limit);
     }
 
     @GetMapping("/{id}/schema")
     @PreAuthorize("hasAuthority('connectors:manage')")
-    public ResponseEntity<List<ColumnDefinition>> introspectSchema(@PathVariable UUID id) {
-        return ResponseEntity.ok(connectorService.introspectSchema(id));
+    public Inspection inspect(@PathVariable UUID id) {
+        return service.inspect(id);
+    }
+
+    /** Columns of a source that is not saved yet, to prepare the mapping. */
+    @PostMapping("/inspect")
+    @PreAuthorize("hasAuthority('connectors:manage')")
+    public Inspection inspect(@Valid @RequestBody InspectRequest r) {
+        return service.inspect(r.connectorType(), r.config());
+    }
+
+    private Response response(DataSource s) {
+        String type = s.objectTypeId() == null ? null : schema.type(s.objectTypeId()).name();
+        return new Response(s.id(), s.apiName(), s.displayName(), s.type(), type, s.config(), s.columnMapping(), s.linkMappings(), s.cron(),
+                s.sourceTable(), s.deleteMissing(), s.priority(), s.active(), s.runningUntil() != null && s.runningUntil().isAfter(Instant.now()),
+                s.consecutiveFailures(), s.nextRunAt(), s.lastSyncedAt(), s.createdAt());
     }
 }

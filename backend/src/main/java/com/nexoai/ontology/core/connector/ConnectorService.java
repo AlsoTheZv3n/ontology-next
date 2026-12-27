@@ -1,155 +1,302 @@
 package com.nexoai.ontology.core.connector;
 
-import tools.jackson.core.type.TypeReference;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.adapters.out.persistence.entity.DataSourceDefinitionEntity;
-import com.nexoai.ontology.adapters.out.persistence.entity.SyncResultLogEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaDataSourceRepository;
-import com.nexoai.ontology.core.object.PlanLimits;
-import com.nexoai.ontology.core.schema.SchemaCatalog;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaSyncResultLogRepository;
+import com.nexoai.ontology.core.audit.AuditEventService;
+import com.nexoai.ontology.core.connector.DataSourceConnector.Column;
+import com.nexoai.ontology.core.connector.DataSourceConnector.Reference;
+import com.nexoai.ontology.core.connector.DataSourceConnector.SourceSchema;
+import com.nexoai.ontology.core.crypto.SecretFields;
+import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.files.FileStorage;
+import com.nexoai.ontology.core.object.PlanLimits;
+import com.nexoai.ontology.core.schema.LinkDefinition;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
+import com.nexoai.ontology.core.schema.TypeDefinition;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.scheduling.support.CronExpression;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 
+/** Manages data sources. Secrets are encrypted before they are stored and never leave this service in clear. */
 @Service
 @RequiredArgsConstructor
-@Transactional
 public class ConnectorService {
 
-    private final JpaDataSourceRepository dataSourceRepository;
-    private final JpaSyncResultLogRepository syncResultLogRepository;
+    /** Settings of a data source; in an update, null leaves a setting as it is. */
+    public record Settings(String displayName, ObjectNode config, Map<String, ColumnMapping> columnMapping,
+                           List<LinkMapping> linkMappings, String syncIntervalCron, String sourceTable, Boolean deleteMissing,
+                           Integer priority, Boolean active) {}
+
+    /** What a source contains, and links that its foreign keys suggest. */
+    public record Inspection(List<Column> columns, List<Reference> references, List<LinkMapping> proposedLinks) {}
+
+    /** Shortest time between two loads. */
+    private static final long MIN_INTERVAL_SECONDS = 60;
+
+    private final DataSourceStore store;
+    private final ConnectorRegistry connectors;
     private final SchemaCatalog schema;
     private final PlanLimits limits;
-    private final ConnectorRegistry connectorRegistry;
-    private final SyncJob syncJob;
-    private final ObjectMapper objectMapper;
+    private final SecretFields secretFields;
+    private final FileStorage files;
+    private final AuditEventService audit;
+    private final Clock clock;
 
-    public DataSourceDefinitionEntity createDataSource(String apiName, String displayName,
-                                                        ConnectorType connectorType, String targetObjectType,
-                                                        JsonNode config, Map<String, String> columnMapping,
-                                                        String syncIntervalCron) {
-        if (dataSourceRepository.existsByApiName(apiName)) {
-            throw new OntologyException("DataSource already exists: " + apiName);
-        }
+    @Transactional(readOnly = true)
+    public List<DataSource> all() {
+        return store.all().stream().map(this::masked).toList();
+    }
 
-        UUID objectTypeId = schema.type(targetObjectType).id();
+    @Transactional(readOnly = true)
+    public DataSource get(UUID id) {
+        return masked(store.get(id));
+    }
+
+    @Transactional
+    public DataSource create(String apiName, ConnectorType type, String objectType, Settings s) {
         limits.checkConnectors();
-
-        DataSourceDefinitionEntity entity = DataSourceDefinitionEntity.builder()
-                .apiName(apiName)
-                .displayName(displayName)
-                .connectorType(connectorType.name())
-                .config(config.toString())
-                .objectTypeId(objectTypeId)
-                .columnMapping(objectMapper.valueToTree(columnMapping).toString())
-                .syncIntervalCron(syncIntervalCron != null ? syncIntervalCron : "0 */15 * * * *")
-                .build();
-
-        return dataSourceRepository.save(entity);
-    }
-
-    @Transactional(readOnly = true)
-    public List<DataSourceDefinitionEntity> getAllDataSources() {
-        return dataSourceRepository.findAll();
-    }
-
-    @Transactional(readOnly = true)
-    public DataSourceDefinitionEntity getDataSource(UUID id) {
-        return dataSourceRepository.findById(id)
-                .orElseThrow(() -> OntologyException.notFound("DataSource", id));
-    }
-
-    public DataSourceDefinitionEntity updateDataSource(UUID id, JsonNode config,
-                                                        Map<String, String> columnMapping,
-                                                        String syncIntervalCron) {
-        var entity = getDataSource(id);
-        if (config != null) entity.setConfig(config.toString());
-        if (columnMapping != null) entity.setColumnMapping(objectMapper.valueToTree(columnMapping).toString());
-        if (syncIntervalCron != null) entity.setSyncIntervalCron(syncIntervalCron);
-        return dataSourceRepository.save(entity);
-    }
-
-    public void deleteDataSource(UUID id) {
-        dataSourceRepository.deleteById(id);
-    }
-
-    public ConnectionTestResult testConnection(UUID id) {
-        var entity = getDataSource(id);
-        ConnectorType type = ConnectorType.valueOf(entity.getConnectorType());
-        DataSourceConnector connector = connectorRegistry.getConnector(type);
-
+        TypeDefinition target = schema.type(objectType);
+        ObjectNode config = s.config() == null ? JsonNodeFactory.instance.objectNode() : s.config();
+        check(type, config);
+        DataSource source = new DataSource(UUID.randomUUID(), apiName, s.displayName() == null ? apiName : s.displayName(), type,
+                secretFields.seal(config, secrets(type)), target.id(), s.columnMapping() == null ? Map.of() : s.columnMapping(),
+                s.linkMappings() == null ? List.of() : s.linkMappings(), blankToNull(s.syncIntervalCron()), blankToNull(s.sourceTable()),
+                s.deleteMissing() == null || s.deleteMissing(), s.priority() == null ? 100 : s.priority(), s.active() == null || s.active(),
+                null, null, null, 0, null, null);
+        source = scheduled(source);
+        checkMappings(source, target);
         try {
-            JsonNode rawConfig = objectMapper.readTree(entity.getConfig());
-            ConnectorConfig config = ConnectorConfig.builder()
-                    .dataSourceId(id).type(type).rawConfig(rawConfig)
-                    .targetObjectTypeId(entity.getObjectTypeId()).build();
-            return connector.testConnection(config);
-        } catch (Exception e) {
-            return ConnectionTestResult.failed(e.getMessage());
+            store.insert(source);
+        } catch (DuplicateKeyException e) {
+            throw duplicate(source);
+        }
+        moveFile(null, source);
+        audit.record("CONFIG", "DATA_SOURCE_CREATED", "data_source", source.id(), Map.of("name", apiName, "type", type));
+        return get(source.id());
+    }
+
+    @Transactional
+    public DataSource update(UUID id, Settings s) {
+        DataSource old = store.getForUpdate(id);
+        ObjectNode config = old.config();
+        String cursor = old.cursor();
+        if (s.config() != null) {
+            config = secretFields.sealChanged(s.config(), old.config(), secrets(old.type()));
+            ObjectNode readable = secretFields.open(config, secrets(old.type()));
+            check(old.type(), readable);
+            requireSecretsForNewTarget(old, s.config(), readable);
+            if (!secretFields.mask(config, secrets(old.type())).equals(secretFields.mask(old.config(), secrets(old.type())))) cursor = null;
+        }
+        if (s.columnMapping() != null && !s.columnMapping().equals(old.columnMapping())) cursor = null;
+        if (s.linkMappings() != null && !s.linkMappings().equals(old.linkMappings())) cursor = null;
+        DataSource changed = old.withConfig(config).withCursor(cursor);
+        if (s.displayName() != null) changed = changed.withDisplayName(s.displayName());
+        if (s.columnMapping() != null) changed = changed.withColumnMapping(s.columnMapping());
+        if (s.linkMappings() != null) changed = changed.withLinkMappings(s.linkMappings());
+        if (s.syncIntervalCron() != null) changed = changed.withCron(blankToNull(s.syncIntervalCron()));
+        if (s.sourceTable() != null) changed = changed.withSourceTable(blankToNull(s.sourceTable()));
+        if (s.deleteMissing() != null) changed = changed.withDeleteMissing(s.deleteMissing());
+        if (s.priority() != null) changed = changed.withPriority(s.priority());
+        if (s.active() != null) changed = changed.withActive(s.active());
+        changed = scheduled(changed);
+        checkMappings(changed, schema.type(old.objectTypeId()));
+        try {
+            store.update(changed);
+        } catch (DuplicateKeyException e) {
+            throw duplicate(changed);
+        }
+        moveFile(old, changed);
+        audit.record("CONFIG", "DATA_SOURCE_CHANGED", "data_source", id, Map.of("name", old.apiName()));
+        return get(id);
+    }
+
+    /** The objects stay; only the connection to the source goes. */
+    @Transactional
+    public void delete(UUID id) {
+        DataSource source = store.getForUpdate(id);
+        requireIdle(source);
+        moveFile(source, null);
+        store.delete(id);
+        audit.record("CONFIG", "DATA_SOURCE_DELETED", "data_source", id, Map.of("name", source.apiName()));
+    }
+
+    /** Queues a load; {@link SyncScheduler} starts it within seconds. */
+    @Transactional
+    public SyncRun requestSync(UUID id, SyncRun.Options options) {
+        DataSource source = store.getForUpdate(id);
+        connectors.get(source.type());
+        if (!source.active()) throw new OntologyException(ErrorCode.CONFLICT, "The data source is switched off");
+        requireIdle(source);
+        try {
+            return store.queueRun(id, TenantContext.getCurrentUser(), options, clock.instant().truncatedTo(ChronoUnit.MILLIS));
+        } catch (DuplicateKeyException e) {
+            throw new OntologyException(ErrorCode.CONFLICT, "A load is waiting already");
         }
     }
 
-    public SyncResult triggerSync(UUID id) {
-        var entity = getDataSource(id);
-        ConnectorType type = ConnectorType.valueOf(entity.getConnectorType());
+    public String test(UUID id) {
+        DataSource source = store.get(id);
+        return connectors.get(source.type()).test(open(source));
+    }
 
-        try {
-            JsonNode rawConfig = objectMapper.readTree(entity.getConfig());
-            Map<String, String> columnMapping = entity.getColumnMapping() != null
-                    ? objectMapper.readValue(entity.getColumnMapping(), new TypeReference<>() {})
-                    : Map.of();
+    public Inspection inspect(UUID id) {
+        DataSource source = store.get(id);
+        return inspect(source.type(), open(source), source);
+    }
 
-            SyncResult result = syncJob.sync(id, type, rawConfig, columnMapping, entity.getObjectTypeId());
+    /** For a data source that does not exist yet. */
+    public Inspection inspect(ConnectorType type, ObjectNode config) {
+        check(type, config);
+        return inspect(type, new ConnectorConfig(config), null);
+    }
 
-            syncResultLogRepository.save(SyncResultLogEntity.builder()
-                    .dataSourceId(id)
-                    .status(result.getStatus())
-                    .objectsSynced(result.objectsSynced())
-                    .objectsCreated(result.getObjectsCreated())
-                    .objectsUpdated(result.getObjectsUpdated())
-                    .objectsFailed(result.getObjectsFailed())
-                    .errorMessage(result.getErrorMessage())
-                    .startedAt(result.getStartedAt())
-                    .finishedAt(result.getFinishedAt())
-                    .build());
+    private Inspection inspect(ConnectorType type, ConnectorConfig config, DataSource source) {
+        SourceSchema found = connectors.get(type).inspect(config);
+        return new Inspection(found.columns(), found.references(), source == null ? List.of() : proposals(source, found.references()));
+    }
 
-            entity.setLastSyncedAt(result.getFinishedAt());
-            dataSourceRepository.save(entity);
+    /** A foreign key becomes a link when the referenced table is loaded by a source of the same database. */
+    private List<LinkMapping> proposals(DataSource source, List<Reference> references) {
+        List<LinkMapping> proposals = new ArrayList<>();
+        DataSourceConnector connector = connectors.get(source.type());
+        String server = connector.target(open(source));
+        for (Reference reference : references) {
+            for (DataSource other : store.all()) {
+                if (other.type() != source.type()) continue;
+                ConnectorConfig config = open(other);
+                if (!Objects.equals(config.text("table"), reference.table()) && !Objects.equals("public." + config.text("table"), reference.table())) continue;
+                if (!config.names("idColumn").equals(List.of(reference.referencedColumn())) || !server.equals(connector.target(config))) continue;
+                for (LinkDefinition link : schema.links()) {
+                    boolean outgoing = link.sourceTypeId().equals(source.objectTypeId()) && link.targetTypeId().equals(other.objectTypeId());
+                    boolean incoming = link.targetTypeId().equals(source.objectTypeId()) && link.sourceTypeId().equals(other.objectTypeId());
+                    if (outgoing || incoming) proposals.add(new LinkMapping(reference.column(), link.name(), other.apiName(), outgoing ? null : true, null));
+                }
+            }
+        }
+        return proposals;
+    }
 
-            return result;
-        } catch (Exception e) {
-            throw new OntologyException("Sync trigger failed: " + e.getMessage());
+    // Checks ---------------------------------------------------------------------------------------
+
+    private void check(ConnectorType type, ObjectNode config) {
+        if (type.fetched()) connectors.get(type).validate(new ConnectorConfig(config));
+        else if (type == ConnectorType.CDC && new ConnectorConfig(config).names("idColumn").isEmpty()) {
+            throw ConnectorConfig.invalid("idColumn is required");
         }
     }
 
-    @Transactional(readOnly = true)
-    public List<SyncResultLogEntity> getSyncLog(UUID dataSourceId, int limit) {
-        return syncResultLogRepository.findByDataSourceIdOrderByStartedAtDesc(
-                dataSourceId, PageRequest.of(0, limit));
+    private void checkMappings(DataSource source, TypeDefinition type) {
+        source.columnMapping().forEach((column, mapping) -> {
+            if (type.property(mapping.property()).isEmpty()) {
+                throw ConnectorConfig.invalid("Column " + column + " is mapped to " + mapping.property() + ", which is not a property of " + type.name());
+            }
+            RecordMapper.check(mapping);
+        });
+        for (LinkMapping mapping : source.linkMappings()) {
+            if (mapping.field() == null || mapping.linkType() == null) throw ConnectorConfig.invalid("A link mapping needs field and linkType");
+            LinkDefinition link = schema.link(mapping.linkType());
+            boolean incoming = RecordWriter.incoming(link, mapping, type);
+            UUID otherType = incoming ? link.sourceTypeId() : link.targetTypeId();
+            UUID delivered = mapping.dataSource() == null ? type.id() : store.byName(mapping.dataSource())
+                    .orElseThrow(() -> OntologyException.notFound("Data source", mapping.dataSource())).objectTypeId();
+            if (!otherType.equals(delivered)) {
+                throw ConnectorConfig.invalid("The link type " + link.name() + " needs a data source for " + (incoming ? link.sourceType() : link.targetType()));
+            }
+        }
+        if (source.type() == ConnectorType.CDC && source.sourceTable() == null) throw ConnectorConfig.invalid("sourceTable is required");
     }
 
-    @Transactional(readOnly = true)
-    public List<ColumnDefinition> introspectSchema(UUID id) {
-        var entity = getDataSource(id);
-        ConnectorType type = ConnectorType.valueOf(entity.getConnectorType());
-        DataSourceConnector connector = connectorRegistry.getConnector(type);
-
-        try {
-            JsonNode rawConfig = objectMapper.readTree(entity.getConfig());
-            ConnectorConfig config = ConnectorConfig.builder()
-                    .dataSourceId(id).type(type).rawConfig(rawConfig)
-                    .targetObjectTypeId(entity.getObjectTypeId()).build();
-            return connector.introspectSchema(config);
-        } catch (Exception e) {
-            throw new OntologyException("Schema introspection failed: " + e.getMessage());
+    private DataSource scheduled(DataSource s) {
+        Instant next = null;
+        if (s.cron() != null) {
+            if (!s.type().fetched()) throw ConnectorConfig.invalid("A source of type " + s.type() + " has no schedule");
+            next = checkedCron(s.cron()).next(clock.instant().atOffset(ZoneOffset.UTC)).toInstant();
         }
+        return s.withNextRunAt(next);
+    }
+
+    private CronExpression checkedCron(String text) {
+        CronExpression cron;
+        try {
+            cron = CronExpression.parse(text);
+        } catch (IllegalArgumentException e) {
+            throw ConnectorConfig.invalid("Not a valid schedule. Example for every hour: 0 0 * * * *");
+        }
+        var time = clock.instant().atOffset(ZoneOffset.UTC);
+        for (int i = 0; i < 5; i++) {
+            var next = cron.next(time);
+            if (next == null) throw ConnectorConfig.invalid("The schedule never becomes due");
+            if (i > 0 && ChronoUnit.SECONDS.between(time, next) < MIN_INTERVAL_SECONDS) {
+                throw ConnectorConfig.invalid("A source can be loaded once a minute at most");
+            }
+            time = next;
+        }
+        return cron;
+    }
+
+    /** Otherwise someone who cannot read a password could have it sent to a server of their own. */
+    private void requireSecretsForNewTarget(DataSource old, ObjectNode entered, ObjectNode readable) {
+        if (!old.type().fetched()) return;
+        DataSourceConnector connector = connectors.get(old.type());
+        if (!connector.target(open(old)).equals(connector.target(new ConnectorConfig(readable)))
+                && secretFields.keepsSecret(entered, old.config(), connector.secrets())) {
+            throw ConnectorConfig.invalid("The address changed. Enter the secrets again.");
+        }
+    }
+
+    private void requireIdle(DataSource source) {
+        if (source.runningUntil() != null && source.runningUntil().isAfter(clock.instant())) {
+            throw new OntologyException(ErrorCode.CONFLICT, "The data source is being loaded");
+        }
+    }
+
+    /** A file is kept as long as a source uses it. */
+    private void moveFile(DataSource before, DataSource after) {
+        String old = file(before), current = file(after);
+        if (Objects.equals(old, current)) return;
+        if (current != null) files.retain(UUID.fromString(current));
+        if (old != null) files.release(UUID.fromString(old));
+    }
+
+    private static String file(DataSource source) {
+        return source == null || source.type() != ConnectorType.CSV ? null : new ConnectorConfig(source.config()).text("fileId");
+    }
+
+    // ----------------------------------------------------------------------------------------------
+
+    private ConnectorConfig open(DataSource source) {
+        return new ConnectorConfig(secretFields.open(source.config(), secrets(source.type())));
+    }
+
+    private DataSource masked(DataSource s) {
+        return s.withConfig(secretFields.mask(s.config(), secrets(s.type())));
+    }
+
+    private Set<String> secrets(ConnectorType type) {
+        return type.fetched() ? connectors.get(type).secrets() : Set.of();
+    }
+
+    private static OntologyException duplicate(DataSource source) {
+        return new OntologyException(ErrorCode.CONFLICT, "There is already a data source with the name " + source.apiName()
+                + (source.sourceTable() == null ? "" : " or for the table " + source.sourceTable()));
+    }
+
+    private static String blankToNull(String text) {
+        return text == null || text.isBlank() ? null : text.trim();
     }
 }

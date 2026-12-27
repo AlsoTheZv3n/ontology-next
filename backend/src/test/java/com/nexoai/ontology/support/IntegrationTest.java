@@ -11,6 +11,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.Network;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 import tools.jackson.databind.ObjectMapper;
@@ -35,8 +36,10 @@ public abstract class IntegrationTest {
             .withPassword("owner")
             .withInitScript("postgres-init.sql");
 
-    protected static final GenericContainer<?> REDIS =
-            new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+    protected static final Network NETWORK = Network.newNetwork();
+
+    protected static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+            .withExposedPorts(6379).withNetwork(NETWORK).withNetworkAliases("redis");
 
     static {
         POSTGRES.start();
@@ -82,7 +85,10 @@ public abstract class IntegrationTest {
     public record TestTenant(UUID id, String slug, String email, String password, Api api) {}
 
     protected TestTenant newTenant() {
-        String slug = "t" + SEQUENCE.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        return newTenant("t" + SEQUENCE.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8));
+    }
+
+    protected TestTenant newTenant(String slug) {
         String email = "owner@" + slug + ".example";
         String password = "correct-horse-battery-" + slug;
         Api.Response r = anonymous.post("/api/auth/register", Map.of(

@@ -115,20 +115,42 @@ public class ObjectWriter {
         delete(List.of(current), source);
     }
 
-    /** Deletes the objects of a type that a source no longer has. */
-    public int deleteMissing(UUID dataSourceId, UUID typeId, UUID run, int limit, ChangeSource source) {
-        // An object with another source stays; only the record of this source goes
-        List<UUID> gone = jdbc.queryForList("""
+    /** Records that a source still has, although they could not be written. */
+    public void markPresent(UUID dataSourceId, UUID typeId, Collection<String> externalIds, UUID run) {
+        jdbc.update("""
+                UPDATE object_sources SET last_seen_at = now(), last_seen_run = ?
+                 WHERE object_type_id = ? AND data_source_id = ? AND external_id = ANY(?)
+                """, run, typeId, dataSourceId, externalIds.toArray(String[]::new));
+    }
+
+    /**
+     * Deletes the objects of a type that a full load did not contain.
+     *
+     * @param startedAt of the load; records that arrived since then in another way are kept
+     */
+    public int deleteMissing(UUID dataSourceId, UUID typeId, UUID run, Instant startedAt, int limit, ChangeSource source) {
+        return withdraw(jdbc.queryForList("""
                 DELETE FROM object_sources WHERE id IN (
-                    SELECT id FROM object_sources
-                     WHERE data_source_id = ? AND object_type_id = ? AND last_seen_run IS DISTINCT FROM ? LIMIT ?)
+                    SELECT id FROM object_sources WHERE data_source_id = ? AND object_type_id = ?
+                       AND last_seen_run IS DISTINCT FROM ? AND last_seen_at < ? LIMIT ?)
                 RETURNING object_id
-                """, UUID.class, dataSourceId, typeId, run, limit);
-        if (gone.isEmpty()) return 0;
+                """, UUID.class, dataSourceId, typeId, run, startedAt.atOffset(ZoneOffset.UTC), limit), source);
+    }
+
+    /** Deletes an object because its source did. */
+    public boolean deleteFromSource(UUID dataSourceId, UUID typeId, String externalId, ChangeSource source) {
+        return withdraw(jdbc.queryForList("""
+                DELETE FROM object_sources WHERE data_source_id = ? AND object_type_id = ? AND external_id = ? RETURNING object_id
+                """, UUID.class, dataSourceId, typeId, externalId), source) > 0;
+    }
+
+    /** An object with another source stays; only the record of this source goes. */
+    private int withdraw(List<UUID> objects, ChangeSource source) {
+        if (objects.isEmpty()) return 0;
         Set<UUID> kept = new HashSet<>(jdbc.queryForList("SELECT DISTINCT object_id FROM object_sources WHERE object_id = ANY(?)",
-                UUID.class, (Object) gone.toArray(UUID[]::new)));
-        delete(store.byIdsForUpdate(gone.stream().filter(id -> !kept.contains(id)).toList()).values(), source);
-        return gone.size();
+                UUID.class, (Object) objects.toArray(UUID[]::new)));
+        delete(store.byIdsForUpdate(objects.stream().filter(id -> !kept.contains(id)).toList()).values(), source);
+        return objects.size();
     }
 
     private void delete(Collection<OntologyObject> objects, ChangeSource source) {

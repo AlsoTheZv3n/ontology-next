@@ -2,6 +2,7 @@ package com.nexoai.ontology.support;
 
 import tools.jackson.databind.JsonNode;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -66,9 +67,13 @@ public record Workspace(Api api) {
     }
 
     public static void eventually(BooleanSupplier condition) {
-        long deadline = System.nanoTime() + 20_000_000_000L;
+        eventually(Duration.ofSeconds(20), condition);
+    }
+
+    public static void eventually(Duration limit, BooleanSupplier condition) {
+        long deadline = System.nanoTime() + limit.toNanos();
         while (!condition.getAsBoolean()) {
-            if (System.nanoTime() > deadline) throw new AssertionError("The condition did not become true in 20 seconds");
+            if (System.nanoTime() > deadline) throw new AssertionError("The condition did not become true in " + limit.toSeconds() + " seconds");
             try {
                 Thread.sleep(50);
             } catch (InterruptedException e) {

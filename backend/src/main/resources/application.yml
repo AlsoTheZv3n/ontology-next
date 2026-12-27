@@ -33,6 +33,11 @@ spring:
     user: ${DB_MIGRATION_USERNAME:nexo}
     password: ${DB_MIGRATION_PASSWORD:}
 
+  task:
+    scheduling:
+      pool:
+        size: 4
+
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -41,6 +46,11 @@ spring:
       connect-timeout: 1000ms
       repositories:
         enabled: false
+
+  servlet:
+    multipart:
+      max-file-size: ${nexo.files.max-upload-size}
+      max-request-size: ${nexo.files.max-upload-size}
 
   graphql:
     graphiql:
@@ -89,11 +99,25 @@ nexo:
   outbound:
     # Comma-separated hosts in private networks that connectors and webhooks may contact
     allowed-private-hosts: ${OUTBOUND_ALLOWED_PRIVATE_HOSTS:}
+  sync:
+    # Data sources that one instance loads at the same time
+    concurrency: ${SYNC_CONCURRENCY:4}
+    poll-interval: 5s
+    batch-size: ${SYNC_BATCH_SIZE:500}
+    max-records: ${SYNC_MAX_RECORDS:1000000}
+  files:
+    max-upload-size: ${MAX_UPLOAD_SIZE:100MB}
   jobs:
     concurrency: ${JOBS_CONCURRENCY:4}
     poll-interval: 500ms
   cdc:
+    # Change events of Debezium from a Redis stream
     enabled: ${CDC_ENABLED:false}
+    stream: ${CDC_STREAM:ontology:cdc}
+    # Which tenant owns the events of which Debezium topic.prefix, for example erp: my-tenant.
+    # As an environment variable: NEXO_CDC_CHANNELS_ERP=my-tenant
+    channels: {}
+    reclaim-after: 30s
   ml:
     model-path: ${NEXO_ML_MODEL_PATH:}
     fail-fast: ${NEXO_ML_FAIL_FAST:true}

@@ -101,7 +101,7 @@ class NewStepsTest {
         });
         server.start();
         try {
-            var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
+            var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"), java.util.List.of())));
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
             var cfg = mapper.readTree("{\"url\":\"" + url + "\",\"body\":{\"alert\":\"x\"}}");
 
@@ -126,7 +126,7 @@ class NewStepsTest {
         });
         server.start();
         try {
-            var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
+            var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"), java.util.List.of())));
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
             var cfg = mapper.readTree("{\"url\":\"" + url + "\"}");
 
@@ -141,7 +141,7 @@ class NewStepsTest {
 
     @Test
     void webhook_step_rejects_missing_url() throws Exception {
-        var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
+        var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"), java.util.List.of())));
         var r = step.execute(mapper.readTree("{}"), ctx());
         assertThat(r.status()).isEqualTo("FAILED");
         assertThat(r.error()).contains("url");

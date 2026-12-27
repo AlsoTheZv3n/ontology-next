@@ -5,7 +5,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -30,12 +33,13 @@ public class SystemWork {
         return jdbc.queryForList("SELECT id FROM tenants WHERE is_active ORDER BY id", UUID.class);
     }
 
-    public List<Item> activeDataSources() {
-        return items("SELECT * FROM system_active_data_sources()");
+    public Optional<UUID> tenantByName(String name) {
+        return jdbc.queryForList("SELECT id FROM tenants WHERE is_active AND api_name = ?", UUID.class, name).stream().findFirst();
     }
 
-    public List<Item> dataSourcesForTable(String sourceTable) {
-        return items("SELECT * FROM system_data_source_for_table(?)", sourceTable);
+    /** Data sources that are due. They are reserved for the caller until the lease ends. */
+    public List<Item> claimSyncs(Instant now, int limit, Duration lease) {
+        return items("SELECT * FROM system_claim_syncs(?, ?, ? * interval '1 second')", now.atOffset(ZoneOffset.UTC), limit, lease.toSeconds());
     }
 
     public List<Item> pendingNotifications(int maxAttempts, int limit) {

@@ -46,8 +46,8 @@ class ArchitectureTest {
 
     @Test
     void addresses_of_tenants_are_only_contacted_through_the_outbound_client() throws IOException {
-        assertThat(filesMatching("import (org\\.springframework\\.web\\.(client|reactive)|java\\.net\\.(Http)?URLConnection)"))
-                .containsExactly("RestApiConnector.java");
+        assertThat(filesMatching("import (org\\.springframework\\.web\\.(client|reactive)|java\\.net\\.(Http)?URLConnection|java\\.sql\\.DriverManager)"))
+                .isEmpty();
         assertThat(filesMatching("java\\.net\\.http\\.HttpClient")).allMatch(name -> List.of("HttpClientConfig.java",
                 "LlmHttp.java", "LlmGateway.java", "AnthropicProvider.java", "OpenAiProvider.java", "OllamaProvider.java",
                 "OAuth2ConnectorService.java").contains(name));

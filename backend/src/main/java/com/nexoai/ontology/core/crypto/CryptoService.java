@@ -33,9 +33,8 @@ import java.util.List;
  *   1. Generate new key, set NEXO_ENCRYPTION_KEY=<new>.
  *   2. Move the old key to NEXO_ENCRYPTION_KEY_LEGACY=<old>.
  *   3. Restart — both keys can now decrypt; new writes use the active key.
- *   4. Re-encrypt persisted secrets at leisure (admin job — out of scope here,
- *      tracked in gap-15 todo as a follow-up).
- *   5. Once everything is re-encrypted, drop the legacy env var and restart.
+ *   4. The same start encrypts all stored secrets again ({@link SecretUpkeep}); the log reports how many.
+ *   5. Drop the legacy env var and restart.
  *
  * If nexo.encryption.key is missing OR not 32 bytes after base64 decode, the
  * bean fails to construct. Failing fast at boot is intentional — silently running
@@ -169,6 +168,16 @@ public class CryptoService {
             }
             throw new IllegalStateException(
                     "decryption failed with all configured keys", primaryFailure);
+        }
+    }
+
+    /** False for a value that was encrypted before the last key rotation. */
+    public boolean usesActiveKey(String b64) {
+        try {
+            decryptWith(activeKey, Base64.getDecoder().decode(b64));
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

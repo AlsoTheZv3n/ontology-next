@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 import java.util.HashMap;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -121,8 +122,8 @@ class ObjectWriteIT extends IntegrationTest {
             var first = writer.upsertAll(type, source, List.of(record("1", "Alpha")), run, true, origin);
             assertThat(writer.upsertAll(type, source, List.of(record("1", "Beta")), run, true, origin).updated()).isEqualTo(1);
             assertThat(writer.upsertAll(type, source, List.of(record("1", "Beta")), run, true, origin).unchanged()).isEqualTo(1);
-            assertThat(writer.deleteMissing(source, type.id(), run, 100, origin)).isZero();
-            assertThat(writer.deleteMissing(source, type.id(), UUID.randomUUID(), 100, origin)).isEqualTo(1);
+            assertThat(writer.deleteMissing(source, type.id(), run, Instant.now().plusSeconds(60), 100, origin)).isZero();
+            assertThat(writer.deleteMissing(source, type.id(), UUID.randomUUID(), Instant.now().plusSeconds(60), 100, origin)).isEqualTo(1);
             return first.ids().getFirst().toString();
         });
         assertTraces(id, "CONNECTOR");
