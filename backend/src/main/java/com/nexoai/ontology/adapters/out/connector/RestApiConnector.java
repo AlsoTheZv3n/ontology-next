@@ -5,9 +5,7 @@ import com.nexoai.ontology.core.connector.ConnectorException;
 import com.nexoai.ontology.core.connector.ConnectorType;
 import com.nexoai.ontology.core.connector.DataSourceConnector;
 import com.nexoai.ontology.core.connector.SourceRow;
-import com.nexoai.ontology.core.connector.oauth.OAuthConnections;
 import com.nexoai.ontology.core.net.OutboundHttp;
-import com.nexoai.ontology.core.net.OutboundPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.core.JacksonException;
@@ -19,15 +17,12 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -49,10 +44,7 @@ class RestApiConnector implements DataSourceConnector {
 
     private enum Paging { NONE, PAGE, OFFSET, CURSOR, LINK_HEADER }
 
-    private static final int MAX_BYTES = 20 * 1024 * 1024;
     private static final int MAX_PAGES = 20_000;
-    private static final int MAX_ATTEMPTS = 5;
-    private static final Duration MAX_PAUSE = Duration.ofSeconds(60);
     private static final int SAMPLE = 200;
     private static final Pattern NEXT_LINK = Pattern.compile("<([^>]+)>\\s*;[^,]*rel\\s*=\\s*\"?next\"?", Pattern.CASE_INSENSITIVE);
     private static final Pattern PATH = Pattern.compile("\\$?(\\.?[^.\\[\\]$]+|\\[\\d{1,9}]|\\[\\*])*");
@@ -64,10 +56,8 @@ class RestApiConnector implements DataSourceConnector {
         }
     }
 
-    private final OutboundHttp http;
-    private final OutboundPolicy policy;
+    private final HttpReader http;
     private final ObjectMapper mapper;
-    private final OAuthConnections connections;
 
     @Override
     public ConnectorType type() {
@@ -76,17 +66,12 @@ class RestApiConnector implements DataSourceConnector {
 
     @Override
     public Set<String> secrets() {
-        return Set.of("authToken", "password", "headers.*");
+        return HttpReader.SECRETS;
     }
 
     @Override
     public void validate(ConnectorConfig config) {
-        policy.check(uri(config.required("url")).getHost());
-        UUID connection = connection(config);
-        if (connection != null) {
-            if (config.text("authToken") != null || config.text("username") != null) throw ConnectorConfig.invalid("Use either oauthConnectionId or other credentials");
-            connections.check(connection, config.required("url"));
-        }
+        http.validate(config);
         if (config.names("idField").isEmpty()) throw ConnectorConfig.invalid("idField is required: a field with a stable id");
         path(config.text("dataPath", "$"));
         ConnectorConfig paging = config.section("pagination");
@@ -101,13 +86,11 @@ class RestApiConnector implements DataSourceConnector {
             incremental.required("param");
             incremental.required("field");
         }
-        config.number("timeoutSeconds", 30, 1, 120);
     }
 
     @Override
     public String target(ConnectorConfig config) {
-        URI uri = uri(config.required("url"));
-        return origin(uri);
+        return http.target(config);
     }
 
     @Override
@@ -146,15 +129,12 @@ class RestApiConnector implements DataSourceConnector {
 
     @Override
     public Fetched fetch(ConnectorConfig config, String cursor, Sink sink) {
-        URI base = uri(config.required("url"));
+        HttpReader.Session session = http.open(config);
         String dataPath = config.text("dataPath", "$");
         List<String> idFields = config.names("idField");
         ConnectorConfig paging = config.section("pagination"), incremental = config.section("incremental");
         Paging kind = paging(paging);
         String cursorField = incremental.text("field");
-        Map<String, String> headers = headers(config);
-        UUID connection = connection(config);
-        Duration timeout = Duration.ofSeconds(config.number("timeoutSeconds", 30, 1, 120));
         int size = paging.number("size", 100, 1, 10_000);
 
         Map<String, String> first = new LinkedHashMap<>();
@@ -163,12 +143,13 @@ class RestApiConnector implements DataSourceConnector {
         int position = kind == Paging.PAGE ? paging.number("start", 1, 0, 1) : 0;
         if (kind == Paging.PAGE || kind == Paging.OFFSET) first.put(paging.text("param"), String.valueOf(position));
 
-        String url = with(base.toString(), first);
+        String url = with(config.required("url"), first);
         String highest = cursor;
         String previous = null;
         for (int page = 0; url != null; page++) {
             if (page >= MAX_PAGES) throw new ConnectorException("The API returned more than " + MAX_PAGES + " pages");
-            OutboundHttp.Response response = get(url, headers, connection, timeout);
+            OutboundHttp.Response response = session.get(url);
+            if (!response.ok()) throw new ConnectorException("The API answered with HTTP " + response.status());
             JsonNode body = parse(response.body());
             List<JsonNode> items = items(body, dataPath);
             for (JsonNode item : items) {
@@ -191,73 +172,18 @@ class RestApiConnector implements DataSourceConnector {
                     if (value.isEmpty()) yield null;
                     if (value.equals(previous)) throw new ConnectorException("The API returned the same page twice");
                     previous = value;
-                    yield paging.text("param") == null ? sameOrigin(base, URI.create(url).resolve(value)) : with(url, Map.of(paging.text("param"), value));
+                    yield paging.text("param") == null ? session.sameServer(URI.create(url).resolve(value)) : with(url, Map.of(paging.text("param"), value));
                 }
                 case LINK_HEADER -> {
                     Matcher link = NEXT_LINK.matcher(response.headers().getOrDefault("Link", ""));
                     if (!link.find()) yield null;
-                    String next = sameOrigin(base, URI.create(url).resolve(link.group(1)));
+                    String next = session.sameServer(URI.create(url).resolve(link.group(1)));
                     if (next.equals(url)) throw new ConnectorException("The API returned the same page twice");
                     yield next;
                 }
             };
         }
         return new Fetched(incremental.values().isEmpty() ? null : highest, incremental.values().isEmpty() || cursor == null);
-    }
-
-    /** Waits as long as the API asks for when it is overloaded. */
-    private OutboundHttp.Response get(String url, Map<String, String> headers, UUID connection, Duration timeout) {
-        String refused = null;
-        for (int attempt = 1; ; attempt++) {
-            // Asked for every page, because a load can take longer than a token is valid
-            String token = connection == null ? null : connections.accessToken(connection, refused);
-            if (token != null) headers.put("Authorization", "Bearer " + token);
-            OutboundHttp.Response response = http.get(url, headers, timeout, MAX_BYTES);
-            if (response.ok()) return response;
-            if (response.status() == 401 && token != null && refused == null) {
-                refused = token;
-                continue;
-            }
-            boolean overloaded = response.status() == 429 || response.status() == 503;
-            Duration pause = pause(response.headers().get("Retry-After"), attempt);
-            if (!overloaded || attempt == MAX_ATTEMPTS || pause.compareTo(MAX_PAUSE) > 0) {
-                throw new ConnectorException("The API answered with HTTP " + response.status());
-            }
-            try {
-                Thread.sleep(pause);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new ConnectorException("The server is stopping");
-            }
-        }
-    }
-
-    private static Duration pause(String retryAfter, int attempt) {
-        try {
-            if (retryAfter != null) return Duration.ofSeconds(Long.parseLong(retryAfter.trim()));
-        } catch (NumberFormatException e) {
-            // a date; the own rhythm is good enough
-        }
-        return Duration.ofSeconds(1L << attempt);
-    }
-
-    private static UUID connection(ConnectorConfig config) {
-        String id = config.text("oauthConnectionId");
-        try {
-            return id == null ? null : UUID.fromString(id);
-        } catch (IllegalArgumentException e) {
-            throw ConnectorConfig.invalid("oauthConnectionId is not an id");
-        }
-    }
-
-    private static Map<String, String> headers(ConnectorConfig config) {
-        Map<String, String> headers = new LinkedHashMap<>(config.section("headers").entries());
-        if (config.text("authToken") != null) headers.put("Authorization", "Bearer " + config.text("authToken"));
-        else if (config.text("username") != null) {
-            String pair = config.text("username") + ":" + config.text("password", "");
-            headers.put("Authorization", "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8)));
-        }
-        return headers;
     }
 
     private JsonNode parse(String body) {
@@ -312,27 +238,6 @@ class RestApiConnector implements DataSourceConnector {
         } catch (IllegalArgumentException e) {
             throw ConnectorConfig.invalid("Unknown kind of paging: " + type);
         }
-    }
-
-    private static URI uri(String url) {
-        try {
-            URI uri = URI.create(url);
-            if (("https".equals(uri.getScheme()) || "http".equals(uri.getScheme())) && uri.getHost() != null && uri.getUserInfo() == null
-                    && uri.getFragment() == null) return uri;
-        } catch (IllegalArgumentException e) {
-            // reported below
-        }
-        throw ConnectorConfig.invalid("url has to be a complete http or https address");
-    }
-
-    private static String origin(URI uri) {
-        return uri.getScheme() + "://" + uri.getHost().toLowerCase() + ":" + uri.getPort();
-    }
-
-    /** Credentials must not follow a link to another server. */
-    private static String sameOrigin(URI base, URI next) {
-        if (next.getHost() == null || !origin(base).equals(origin(next))) throw new ConnectorException("The next page is on another server");
-        return next.toString();
     }
 
     /** Sets query parameters, replacing those that exist. */

@@ -194,7 +194,7 @@ class ImportJob implements JobHandler {
     /** Values of different sources stay apart. A source that does not exist here is created without a connection to it. */
     private DataSource source(String name) {
         return sources.byName(name).orElseGet(() -> connectors.create(name, ConnectorType.PUSH, null,
-                new ConnectorService.Settings(name, null, null, null, null, null, false, null, true, null)));
+                new ConnectorService.Settings(name, null, null, null, null, null, false, null, true, null, null)));
     }
 
     private void lines(InputStream in, Consumer<JsonNode> consumer) throws IOException {

@@ -46,7 +46,10 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ConnectorController {
 
-    /** @param targetObjectType not needed for PUSH */
+    /**
+     * @param targetObjectType not needed for PUSH and FHIR
+     * @param synthetic        the source delivers invented data only; needed for medical data
+     */
     public record CreateRequest(
             @NotBlank @Pattern(regexp = "[A-Za-z][A-Za-z0-9_-]{0,99}") String apiName,
             @Size(max = 255) String displayName,
@@ -59,7 +62,8 @@ public class ConnectorController {
             @Size(max = 255) String sourceTable,
             Boolean deleteMissing,
             @Min(0) @Max(10_000) Integer priority,
-            @Valid Terms terms) {}
+            @Valid Terms terms,
+            Boolean synthetic) {}
 
     /**
      * @param attribution           text that has to appear next to the data; empty removes it
@@ -82,7 +86,8 @@ public class ConnectorController {
             Boolean deleteMissing,
             @Min(0) @Max(10_000) Integer priority,
             Boolean isActive,
-            @Valid Terms terms) {}
+            @Valid Terms terms,
+            Boolean synthetic) {}
 
     public record InspectRequest(@NotNull ConnectorType connectorType, @NotNull ObjectNode config) {}
 
@@ -95,7 +100,7 @@ public class ConnectorController {
                            ObjectNode config, Map<String, ColumnMapping> columnMapping, List<LinkMapping> linkMappings,
                            String syncIntervalCron, String sourceTable, boolean deleteMissing, int priority, boolean isActive,
                            boolean running, int consecutiveFailures, Instant nextRunAt, Instant lastSyncedAt, Instant createdAt,
-                           DataSource.Terms terms, Instant overdueSince) {}
+                           DataSource.Terms terms, Instant overdueSince, boolean synthetic) {}
 
     private final ConnectorService service;
     private final DataSourceStore store;
@@ -107,7 +112,7 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:manage')")
     public Response create(@Valid @RequestBody CreateRequest r) {
         return response(service.create(r.apiName(), r.connectorType(), r.targetObjectType(), new Settings(r.displayName(), r.config(),
-                r.columnMapping(), r.linkMappings(), r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), null, r.terms() == null ? null : r.terms().value())));
+                r.columnMapping(), r.linkMappings(), r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), null, r.terms() == null ? null : r.terms().value(), r.synthetic())));
     }
 
     @GetMapping
@@ -126,7 +131,7 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:manage')")
     public Response update(@PathVariable UUID id, @Valid @RequestBody UpdateRequest r) {
         return response(service.update(id, new Settings(r.displayName(), r.config(), r.columnMapping(), r.linkMappings(),
-                r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), r.isActive(), r.terms() == null ? null : r.terms().value())));
+                r.syncIntervalCron(), r.sourceTable(), r.deleteMissing(), r.priority(), r.isActive(), r.terms() == null ? null : r.terms().value(), r.synthetic())));
     }
 
     @DeleteMapping("/{id}")
@@ -217,6 +222,6 @@ public class ConnectorController {
         String type = s.objectTypeId() == null ? null : schema.type(s.objectTypeId()).name();
         return new Response(s.id(), s.apiName(), s.displayName(), s.type(), type, s.config(), s.columnMapping(), s.linkMappings(), s.cron(),
                 s.sourceTable(), s.deleteMissing(), s.priority(), s.active(), s.runningUntil() != null && s.runningUntil().isAfter(Instant.now()),
-                s.consecutiveFailures(), s.nextRunAt(), s.lastSyncedAt(), s.createdAt(), s.terms(), s.overdueSince());
+                s.consecutiveFailures(), s.nextRunAt(), s.lastSyncedAt(), s.createdAt(), s.terms(), s.overdueSince(), s.synthetic());
     }
 }

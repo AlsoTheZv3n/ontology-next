@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Decides whether properties fit an object type and brings them into their stored form. Every write
@@ -129,6 +130,8 @@ public final class PropertyValidator {
             case DATETIME -> dateTime(value, lenient);
             case ENUM -> enumValue(property, value);
             case GEO_POINT -> geoPoint(value);
+            case CODED -> coded(value);
+            case QUANTITY -> quantity(value);
             case JSON -> storable(value);
             case ARRAY -> {
                 if (!value.isArray()) throw new InvalidValue("has to be a list");
@@ -240,6 +243,29 @@ public final class PropertyValidator {
             throw new InvalidValue("has to be {\"lat\": -90…90, \"lon\": -180…180}");
         }
         return value;
+    }
+
+    private static JsonNode coded(JsonNode value) {
+        ObjectNode coded = fields(value, Set.of("system", "code", "display"), "has to be {\"system\": …, \"code\": …, \"display\": …}");
+        if (!coded.path("system").isString() || !coded.path("code").isString() || coded.has("display") && !coded.path("display").isString()) {
+            throw new InvalidValue("needs system and code as text");
+        }
+        return coded;
+    }
+
+    private static JsonNode quantity(JsonNode value) {
+        ObjectNode quantity = fields(value, Set.of("value", "unit", "code", "comparator"), "has to be {\"value\": …, \"unit\": …}");
+        if (!quantity.path("value").isNumber() || !quantity.path("unit").isString()) throw new InvalidValue("needs a number as value, and a unit");
+        if (quantity.has("code") && !quantity.path("code").isString()) throw new InvalidValue("code has to be a unit of UCUM");
+        if (quantity.has("comparator") && !Set.of("<", "<=", ">=", ">").contains(quantity.path("comparator").asString(""))) {
+            throw new InvalidValue("comparator has to be one of <, <=, >=, >");
+        }
+        return quantity;
+    }
+
+    private static ObjectNode fields(JsonNode value, Set<String> allowed, String message) {
+        if (!value.isObject() || !allowed.containsAll(value.propertyNames())) throw new InvalidValue(message);
+        return (ObjectNode) storable(value);
     }
 
     private static String requireText(JsonNode value, String message) {

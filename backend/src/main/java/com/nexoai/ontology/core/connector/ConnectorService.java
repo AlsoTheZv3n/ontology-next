@@ -9,6 +9,7 @@ import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.files.FileStorage;
 import com.nexoai.ontology.core.jobs.JobQueue;
+import com.nexoai.ontology.core.medical.MedicalData;
 import com.nexoai.ontology.core.object.PlanLimits;
 import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
@@ -41,7 +42,7 @@ public class ConnectorService {
     /** Settings of a data source; in an update, null leaves a setting as it is. */
     public record Settings(String displayName, ObjectNode config, Map<String, ColumnMapping> columnMapping,
                            List<LinkMapping> linkMappings, String syncIntervalCron, String sourceTable, Boolean deleteMissing,
-                           Integer priority, Boolean active, DataSource.Terms terms) {}
+                           Integer priority, Boolean active, DataSource.Terms terms, Boolean synthetic) {}
 
     /** What a source contains, and links that its foreign keys suggest. */
     public record Inspection(List<Column> columns, List<Reference> references, List<LinkMapping> proposedLinks) {}
@@ -56,6 +57,7 @@ public class ConnectorService {
     private final SecretFields secretFields;
     private final FileStorage files;
     private final JobQueue jobs;
+    private final MedicalData medical;
     private final AuditEventService audit;
     private final Clock clock;
 
@@ -72,8 +74,8 @@ public class ConnectorService {
     @Transactional
     public DataSource create(String apiName, ConnectorType type, String objectType, Settings s) {
         limits.checkConnectors();
-        // A system that pushes records names the type of each one
-        if (objectType == null && type != ConnectorType.PUSH) throw ConnectorConfig.invalid("targetObjectType is required");
+        // Otherwise each record names its type
+        if (objectType == null && type.singleType()) throw ConnectorConfig.invalid("targetObjectType is required");
         TypeDefinition target = objectType == null ? null : schema.type(objectType);
         ObjectNode config = s.config() == null ? JsonNodeFactory.instance.objectNode() : s.config();
         check(type, config);
@@ -81,7 +83,8 @@ public class ConnectorService {
                 secretFields.seal(config, secrets(type)), target == null ? null : target.id(), s.columnMapping() == null ? Map.of() : s.columnMapping(),
                 s.linkMappings() == null ? List.of() : s.linkMappings(), blankToNull(s.syncIntervalCron()), blankToNull(s.sourceTable()),
                 s.deleteMissing() == null || s.deleteMissing(), s.priority() == null ? 100 : s.priority(), s.active() == null || s.active(),
-                null, null, null, 0, null, null, s.terms() == null ? DataSource.Terms.NONE : s.terms(), null);
+                null, null, null, 0, null, null, s.terms() == null ? DataSource.Terms.NONE : s.terms(), null, Boolean.TRUE.equals(s.synthetic()));
+        checkMedical(source, target);
         source = scheduled(source);
         checkMappings(source, target);
         try {
@@ -118,8 +121,11 @@ public class ConnectorService {
         if (s.priority() != null) changed = changed.withPriority(s.priority());
         if (s.active() != null) changed = changed.withActive(s.active());
         if (s.terms() != null) changed = changed.withTerms(merged(old.terms(), s.terms()));
+        if (s.synthetic() != null) changed = changed.withSynthetic(s.synthetic());
         changed = scheduled(changed);
-        checkMappings(changed, old.objectTypeId() == null ? null : schema.type(old.objectTypeId()));
+        TypeDefinition target = old.objectTypeId() == null ? null : schema.type(old.objectTypeId());
+        if (changed.active()) checkMedical(changed, target);
+        checkMappings(changed, target);
         try {
             store.update(changed);
         } catch (DuplicateKeyException e) {
@@ -227,9 +233,13 @@ public class ConnectorService {
         }
     }
 
+    private void checkMedical(DataSource source, TypeDefinition target) {
+        if (source.type() == ConnectorType.FHIR || target != null && target.clinical()) medical.checkSource(source.synthetic());
+    }
+
     private void checkMappings(DataSource source, TypeDefinition type) {
-        if (source.type() == ConnectorType.PUSH) {
-            if (!source.columnMapping().isEmpty() || !source.linkMappings().isEmpty()) throw ConnectorConfig.invalid("A PUSH source has no mapping");
+        if (!source.type().singleType()) {
+            if (!source.columnMapping().isEmpty() || !source.linkMappings().isEmpty()) throw ConnectorConfig.invalid("A source of type " + source.type() + " has no mapping");
             return;
         }
         source.columnMapping().forEach((column, mapping) -> {

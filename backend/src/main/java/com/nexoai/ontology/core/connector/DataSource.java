@@ -17,6 +17,7 @@ import java.util.UUID;
  * @param deleteMissing whether objects that a full load no longer contains are deleted
  * @param priority      when sources overlap, the lowest number wins
  * @param terms         what has to be said about the source; may be null in part
+ * @param synthetic     someone declared that it delivers invented data only, see docs/adr/0005-medical-data.md
  * @param overdueSince  when people were told that nothing arrives; null while the source delivers
  */
 @With
@@ -24,7 +25,7 @@ public record DataSource(UUID id, String apiName, String displayName, ConnectorT
                          UUID objectTypeId, Map<String, ColumnMapping> columnMapping, List<LinkMapping> linkMappings,
                          String cron, String sourceTable, boolean deleteMissing, int priority, boolean active,
                          String cursor, Instant nextRunAt, Instant runningUntil, int consecutiveFailures,
-                         Instant lastSyncedAt, Instant createdAt, Terms terms, Instant overdueSince) {
+                         Instant lastSyncedAt, Instant createdAt, Terms terms, Instant overdueSince, boolean synthetic) {
 
     /**
      * @param attribution           text that has to appear next to the data

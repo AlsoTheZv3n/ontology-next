@@ -118,6 +118,9 @@ nexo:
   outbound:
     # Comma-separated hosts in private networks that connectors and webhooks may contact
     allowed-private-hosts: ${OUTBOUND_ALLOWED_PRIVATE_HOSTS:}
+  medical:
+    # Whether workspaces may hold real patient data: blocked or allowed. See docs/adr/0005-medical-data.md first.
+    real-data: ${MEDICAL_REAL_DATA:blocked}
   sync:
     # Data sources that one instance loads at the same time
     concurrency: ${SYNC_CONCURRENCY:4}

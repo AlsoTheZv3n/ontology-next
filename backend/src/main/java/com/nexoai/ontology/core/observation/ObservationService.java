@@ -1,11 +1,14 @@
 package com.nexoai.ontology.core.observation;
 
 import com.nexoai.ontology.core.audit.AuditEventService;
+import com.nexoai.ontology.core.connector.ConnectorType;
 import com.nexoai.ontology.core.connector.DataSource;
 import com.nexoai.ontology.core.connector.DataSourceStore;
+import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.medical.MedicalData;
 import com.nexoai.ontology.core.object.LinkService;
 import com.nexoai.ontology.core.object.LinkService.ExternalRef;
 import com.nexoai.ontology.core.object.ObjectStore;
@@ -75,6 +78,7 @@ public class ObservationService {
     private final DataSourceStore sources;
     private final AuditEventService audit;
     private final Screener screener;
+    private final MedicalData medical;
     private final Clock clock;
 
     /** Stores a portion of values. Those that do not fit are reported, the others are written. */
@@ -106,12 +110,14 @@ public class ObservationService {
             values.add(new Incoming(target.id(), metric.id(), start, end, frequency, item.value(), metric.metric().unit() == null ? item.unit() : metric.metric().unit(),
                     item.currency(), item.reference(), published));
         }
+        Set<UUID> clinical = known.values().stream().filter(m -> m.metric().sensitivity() == Sensitivity.CLINICAL).map(MetricCatalog.Entry::id).collect(Collectors.toSet());
+        if (values.stream().anyMatch(v -> clinical.contains(v.metricId()))) medical.check(sourceId);
         ObservationStore.Written written = store.write(values, sourceId);
         totals.created += written.created();
         totals.restated += written.restated();
         totals.unchanged += written.unchanged();
         if (run != null) sources.addValuesToRun(run, items.size(), written, totals.rejected - rejectedBefore);
-        else if (sourceId != null) sources.delivered(sourceId);
+        else if (source != null && source.type() == ConnectorType.PUSH) sources.delivered(sourceId);   // others record their loads
         if (source == null && written.created() + written.restated() > 0) {
             audit.record("DATA", "OBSERVATIONS_WRITTEN", "object", values.size() == 1 ? values.getFirst().objectId() : null,
                     Map.of("created", written.created(), "restated", written.restated(), "metrics", items.stream().map(Item::metric).filter(known::containsKey).distinct().sorted().toList()));

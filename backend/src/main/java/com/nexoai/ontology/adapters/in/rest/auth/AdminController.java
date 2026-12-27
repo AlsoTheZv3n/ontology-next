@@ -3,6 +3,7 @@ package com.nexoai.ontology.adapters.in.rest.auth;
 import com.nexoai.ontology.core.billing.UsageMeteringService;
 import com.nexoai.ontology.core.identity.PlatformService;
 import com.nexoai.ontology.core.identity.TenantService;
+import com.nexoai.ontology.core.medical.MedicalData;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -32,6 +33,7 @@ public class AdminController {
     private static final String PLATFORM = "hasAuthority('platform:admin')";
 
     private final PlatformService platform;
+    private final MedicalData medical;
     private final TenantService tenants;
     private final UsageMeteringService metering;
 
@@ -78,6 +80,15 @@ public class AdminController {
     public TenantService.Tenant changePlan(@PathVariable UUID id, @Valid @RequestBody ChangePlan body) {
         tenants.byId(id);
         return tenants.changePlan(id, body.plan());
+    }
+
+    public record MedicalPolicy(@NotNull MedicalData.Policy policy) {}
+
+    /** Whether a workspace may hold clinical data, see docs/adr/0005-medical-data.md. */
+    @PutMapping("/api/admin/tenants/{id}/medical-data")
+    @PreAuthorize(PLATFORM)
+    public MedicalPolicy medicalData(@PathVariable UUID id, @Valid @RequestBody MedicalPolicy body) {
+        return new MedicalPolicy(medical.set(id, body.policy()));
     }
 
     @PutMapping("/api/admin/tenants/{id}/status")

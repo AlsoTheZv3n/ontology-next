@@ -1,5 +1,6 @@
 package com.nexoai.ontology.core.connector;
 
+import com.nexoai.ontology.core.connector.fhir.FhirWriter;
 import com.nexoai.ontology.core.billing.UsageMeteringService;
 import com.nexoai.ontology.core.crypto.SecretFields;
 import com.nexoai.ontology.core.exception.OntologyException;
@@ -39,6 +40,7 @@ class SyncRunner {
     private final ConnectorRegistry connectors;
     private final DataSourceStore store;
     private final RecordWriter writer;
+    private final FhirWriter fhir;
     private final MissingObjects missing;
     private final SchemaCatalog schema;
     private final SecretFields secrets;
@@ -49,12 +51,13 @@ class SyncRunner {
     private final int batchSize;
     private final int maxRecords;
 
-    SyncRunner(ConnectorRegistry connectors, DataSourceStore store, RecordWriter writer, MissingObjects missing, SchemaCatalog schema,
+    SyncRunner(ConnectorRegistry connectors, DataSourceStore store, RecordWriter writer, FhirWriter fhir, MissingObjects missing, SchemaCatalog schema,
                SecretFields secrets, UsageMeteringService usage, NotificationService notifications, MeterRegistry meters, Clock clock,
                @Value("${nexo.sync.batch-size:500}") int batchSize, @Value("${nexo.sync.max-records:1000000}") int maxRecords) {
         this.connectors = connectors;
         this.store = store;
         this.writer = writer;
+        this.fhir = fhir;
         this.missing = missing;
         this.schema = schema;
         this.secrets = secrets;
@@ -119,6 +122,8 @@ class SyncRunner {
         final Set<String> ignored = new TreeSet<>();
         final List<SourceRow> batch = new ArrayList<>();
         final Set<String> batchIds = new HashSet<>();
+        /** Null for sources of one type. */
+        FhirWriter.Load resources;
         TypeDefinition type;
         List<String> idFields;
         String warning;
@@ -138,7 +143,8 @@ class SyncRunner {
             DataSourceConnector connector = connectors.get(source.type());
             ConnectorConfig config = new ConnectorConfig(secrets.open(source.config(), connector.secrets()));
             connector.validate(config);
-            type = schema.type(source.objectTypeId());
+            if (source.type() == ConnectorType.FHIR) resources = fhir.start(source, run, config.required("url"));
+            else type = schema.type(source.objectTypeId());
             idFields = config.names(source.type() == ConnectorType.REST_API ? "idField" : "idColumn");
             startedAt = store.databaseTime();
             var fetched = connector.fetch(config, options.full() ? null : source.cursor(), this);
@@ -176,8 +182,13 @@ class SyncRunner {
 
         private void flush() {
             if (batch.isEmpty()) return;
-            for (SourceRow row : batch) ignored.addAll(RecordMapper.ignored(row.fields(), source, type, idFields));
-            RecordWriter.Outcome outcome = writer.write(source, batch, run, origin);
+            RecordWriter.Outcome outcome;
+            if (resources != null) {
+                outcome = resources.write(batch);
+            } else {
+                for (SourceRow row : batch) ignored.addAll(RecordMapper.ignored(row.fields(), source, type, idFields));
+                outcome = writer.write(source, batch, run, origin);
+            }
             totals.created += outcome.created();
             totals.updated += outcome.updated();
             totals.unchanged += outcome.unchanged();

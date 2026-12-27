@@ -5,6 +5,7 @@ import com.nexoai.ontology.core.entityresolution.BlockingKeys;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.jobs.JobQueue;
+import com.nexoai.ontology.core.medical.MedicalData;
 import com.nexoai.ontology.core.ml.EmbeddingService;
 import com.nexoai.ontology.core.object.ChangeRecorder.Change;
 import com.nexoai.ontology.core.object.ChangeRecorder.Operation;
@@ -13,6 +14,7 @@ import com.nexoai.ontology.core.observation.ObservationStore;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
+import com.nexoai.ontology.core.schema.TypeDefinition.Property;
 import com.nexoai.ontology.core.schema.Violation;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -76,12 +78,14 @@ public class ObjectWriter {
     private final Survivorship survivorship;
     private final ObservationStore observations;
     private final PlanLimits limits;
+    private final MedicalData medical;
     private final JobQueue jobs;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
     public OntologyObject create(String typeName, JsonNode properties, ChangeSource source) {
         TypeDefinition type = schema.type(typeName);
+        if (type.clinical()) medical.check(null);
         PropertyValidator.Result result = checked(type, null, properties);
         String key = primaryKey(type, result.properties());
         if (key != null && !store.byPrimaryKeys(type.id(), List.of(key)).isEmpty()) throw duplicateKey(type, key);
@@ -100,6 +104,7 @@ public class ObjectWriter {
         OntologyObject current = store.getForUpdate(id);
         checkVersion(current, expectedVersion);
         TypeDefinition type = schema.type(current.getObjectTypeId());
+        if (type.clinical()) medical.check(null);
         PropertyValidator.Result result = checked(type, (ObjectNode) current.getProperties(), change);
         quarantine(type, id, result.unknown());
         if (result.properties().equals(current.getProperties())) return current;
@@ -221,12 +226,16 @@ public class ObjectWriter {
      */
     public UpsertResult upsertAll(TypeDefinition type, UUID dataSourceId, List<SourceRecord> records, UUID run,
                                   boolean lenient, ChangeSource source) {
+        if (type.clinical()) medical.check(dataSourceId);
         // Two loads of the same source would otherwise both create an object for a new id
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
                 TenantContext.getTenantId() + "/" + type.id() + "/" + dataSourceId);
         Instant now = now();
         Map<String, SourceRow> known = sourceRows(type.id(), dataSourceId, records);
-        Map<UUID, OntologyObject> objects = store.byIdsForUpdate(known.values().stream().map(SourceRow::objectId).toList());
+        Map<Integer, UUID> matched = matchPrimaryKeys(type, dataSourceId, records, known);
+        Set<UUID> concerned = new HashSet<>(matched.values());
+        known.values().forEach(row -> concerned.add(row.objectId()));
+        Map<UUID, OntologyObject> objects = store.byIdsForUpdate(concerned);
         Map<UUID, List<Statement>> statements = survivorship.statements(objects.keySet());
         Statement own = survivorship.own(dataSourceId);
 
@@ -254,7 +263,8 @@ public class ObjectWriter {
                 continue;
             }
             SourceRow row = known.get(record.externalId());
-            OntologyObject current = row == null ? null : objects.get(row.objectId());
+            UUID match = row == null ? matched.get(i) : row.objectId();
+            OntologyObject current = match == null ? null : objects.get(match);
             if (row != null) seenSources.add(row.id());
             if (!record.properties().isObject()) {
                 rejected.add(new Rejection(i, record.externalId(),
@@ -262,11 +272,12 @@ public class ObjectWriter {
                 continue;
             }
             JsonNode state = canonical(record.properties());
-            if (current != null && (row.suppressed() || state.equals(row.properties()))) {
+            if (current != null && row != null && (row.suppressed() || state.equals(row.properties()))) {
                 ids[i] = current.getId();
                 continue;
             }
             JsonNode change = current == null ? state
+                    : row == null ? survivorship.contribute(type, (ObjectNode) current.getProperties(), state, own, statements.getOrDefault(current.getId(), List.of()))
                     : survivorship.change(type, row.properties(), state, own, statements.getOrDefault(current.getId(), List.of()).stream()
                             .filter(s -> !Objects.equals(s.dataSourceId(), dataSourceId)).toList());
             PropertyValidator.Result result = apply(type,
@@ -283,7 +294,8 @@ public class ObjectWriter {
                         state.toString(), run});
             } else {
                 ids[i] = current.getId();
-                changedSources.add(new Object[]{state.toString(), row.id()});
+                if (row != null) changedSources.add(new Object[]{state.toString(), row.id()});
+                else newSources.add(new Object[]{current.getId(), type.id(), dataSourceId, record.externalId(), state.toString(), run});
                 if (!result.properties().equals(current.getProperties())) {
                     // Several records can lead to one object after a merge; they make one change
                     Integer earlier = changedIn.put(current.getId(), i);
@@ -319,6 +331,37 @@ public class ObjectWriter {
         int written = changes.size();
         int unchanged = records.size() - rejected.size() - written;
         return new UpsertResult(created, written - created, unchanged, result, rejected);
+    }
+
+    /**
+     * Records that are new for this source, but name the primary key of an object that is there already, because another source or a
+     * person created it. They describe the same object. By index of the record.
+     */
+    private Map<Integer, UUID> matchPrimaryKeys(TypeDefinition type, UUID dataSourceId, List<SourceRecord> records, Map<String, SourceRow> known) {
+        Property property = type.primaryKey().orElse(null);
+        if (property == null) return Map.of();
+        Map<Integer, String> keys = new LinkedHashMap<>();
+        for (int i = 0; i < records.size(); i++) {
+            SourceRecord record = records.get(i);
+            JsonNode value = record.externalId() == null || known.containsKey(record.externalId()) || record.properties() == null ? null : record.properties().get(property.name());
+            if (value == null || value.isNull()) continue;
+            try {
+                keys.put(i, PropertyValidator.toStored(property, value).asString());
+            } catch (IllegalArgumentException e) {
+                // the record is refused later, with this reason
+            }
+        }
+        Map<String, UUID> holders = store.byPrimaryKeys(type.id(), new HashSet<>(keys.values()));
+        if (holders.isEmpty()) return Map.of();
+        // Within one source, two records with the same key are a mistake
+        Set<UUID> taken = new HashSet<>(jdbc.queryForList("SELECT object_id FROM object_sources WHERE object_id = ANY(?) AND data_source_id IS NOT DISTINCT FROM ?::uuid",
+                UUID.class, holders.values().toArray(UUID[]::new), dataSourceId));
+        Map<Integer, UUID> matched = new HashMap<>();
+        keys.forEach((index, key) -> {
+            UUID holder = holders.get(key);
+            if (holder != null && taken.add(holder)) matched.put(index, holder);
+        });
+        return matched;
     }
 
     private static Map<String, UUID> newExternalIds(List<Object[]> newSources) {

@@ -44,7 +44,7 @@ public class MatchRuleService {
             if (key == null || key.properties() == null || key.properties().isEmpty()) throw invalid("A key needs at least one property");
             for (String name : key.properties()) {
                 PropertyDataType dataType = type.requireProperty(name).dataType();
-                if (List.of(PropertyDataType.JSON, PropertyDataType.ARRAY, PropertyDataType.GEO_POINT, PropertyDataType.FLOAT).contains(dataType)) {
+                if (List.of(PropertyDataType.JSON, PropertyDataType.ARRAY, PropertyDataType.GEO_POINT, PropertyDataType.CODED, PropertyDataType.QUANTITY, PropertyDataType.FLOAT).contains(dataType)) {
                     throw invalid(name + " is of type " + dataType + " and cannot identify an object");
                 }
             }

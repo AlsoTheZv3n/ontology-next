@@ -8,8 +8,11 @@ import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.TypeDefinition.Property;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Translates filters and sort properties into SQL on the alias {@code o}. */
 public final class PropertySql {
@@ -45,6 +48,9 @@ public final class PropertySql {
                     throw invalid("IN needs a list of up to 1000 values");
                 }
                 if (value.isEmpty()) yield "FALSE";
+                if (p.dataType() == PropertyDataType.CODED) {
+                    yield "(" + value.valueStream().map(v -> contains(p, stored(p, v), parameters)).collect(Collectors.joining(" OR ")) + ")";
+                }
                 parameters.add(value.valueStream().map(v -> stored(p, v).toString()).toArray(String[]::new));
                 yield json(p) + " = ANY(CAST(? AS jsonb[]))";
             }
@@ -60,7 +66,7 @@ public final class PropertySql {
     private static String contains(Property p, JsonNode value, List<Object> parameters) {
         parameters.add("{" + quoted(p.name()) + ":" + value + "}");
         // Containment of a list or an object would also match larger ones
-        boolean exact = value.isContainer();
+        boolean exact = value.isContainer() && p.dataType() != PropertyDataType.CODED;
         if (exact) parameters.add(value.toString());
         return "o.properties @> ?::jsonb" + (exact ? " AND " + json(p) + " = ?::jsonb" : "");
     }
@@ -87,11 +93,21 @@ public final class PropertySql {
     private static JsonNode stored(Property p, JsonNode value) {
         if (value == null || value.isNull()) throw invalid("Compare with null by using IS_NULL");
         try {
+            if (p.dataType() == PropertyDataType.CODED) return coded(value);
             // An unknown enum value is a valid question with an empty answer
             return p.dataType() == PropertyDataType.ENUM && value.isString() ? value : PropertyValidator.toStored(p, value);
         } catch (IllegalArgumentException e) {
             throw invalid(e.getMessage());
         }
+    }
+
+    /** A code alone, or with its system. The text next to it does not matter. */
+    private static JsonNode coded(JsonNode value) {
+        ObjectNode wanted = JsonNodeFactory.instance.objectNode();
+        if (value.isString()) return wanted.put("code", value.stringValue());
+        if (!value.isObject() || !value.path("code").isString()) throw invalid("Compare a code with text, or with {system, code}");
+        if (value.path("system").isString()) wanted.put("system", value.path("system").stringValue());
+        return wanted.put("code", value.path("code").stringValue());
     }
 
     private static String quoted(String name) {

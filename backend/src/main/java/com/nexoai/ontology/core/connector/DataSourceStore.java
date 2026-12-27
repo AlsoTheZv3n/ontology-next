@@ -66,12 +66,12 @@ public class DataSourceStore implements SecretHolder {
         jdbc.update("""
                 INSERT INTO data_source_definitions (id, api_name, display_name, connector_type, config, object_type_id,
                        column_mapping, link_mappings, sync_interval_cron, source_table, delete_missing, priority, is_active, next_run_at,
-                       attribution, terms_url, expected_interval_hours)
-                VALUES (?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       attribution, terms_url, expected_interval_hours, synthetic)
+                VALUES (?, ?, ?, ?, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, s.id(), s.apiName(), s.displayName(), s.type().name(), s.config().toString(), s.objectTypeId(),
                 mapper.writeValueAsString(s.columnMapping()), mapper.writeValueAsString(s.linkMappings()), s.cron(),
                 s.sourceTable(), s.deleteMissing(), s.priority(), s.active(), time(s.nextRunAt()), s.terms().attribution(), s.terms().url(),
-                s.terms().expectedIntervalHours());
+                s.terms().expectedIntervalHours(), s.synthetic());
     }
 
     void update(DataSource s) {
@@ -79,10 +79,10 @@ public class DataSourceStore implements SecretHolder {
                 UPDATE data_source_definitions SET display_name = ?, config = ?::jsonb, column_mapping = ?::jsonb,
                        link_mappings = ?::jsonb, sync_interval_cron = ?, source_table = ?, delete_missing = ?, priority = ?,
                        is_active = ?, next_run_at = ?, sync_cursor = ?, attribution = ?, terms_url = ?, expected_interval_hours = ?,
-                       overdue_since = NULL WHERE id = ?
+                       synthetic = ?, overdue_since = NULL WHERE id = ?
                 """, s.displayName(), s.config().toString(), mapper.writeValueAsString(s.columnMapping()),
                 mapper.writeValueAsString(s.linkMappings()), s.cron(), s.sourceTable(), s.deleteMissing(), s.priority(),
-                s.active(), time(s.nextRunAt()), s.cursor(), s.terms().attribution(), s.terms().url(), s.terms().expectedIntervalHours(), s.id());
+                s.active(), time(s.nextRunAt()), s.cursor(), s.terms().attribution(), s.terms().url(), s.terms().expectedIntervalHours(), s.synthetic(), s.id());
     }
 
     boolean hasValues(UUID id) {
@@ -252,7 +252,7 @@ public class DataSourceStore implements SecretHolder {
                 rs.getBoolean("is_active"), rs.getString("sync_cursor"), instant(rs, "next_run_at"), instant(rs, "running_until"),
                 rs.getInt("consecutive_failures"), instant(rs, "last_synced_at"), instant(rs, "created_at"),
                 new DataSource.Terms(rs.getString("attribution"), rs.getString("terms_url"), rs.getObject("expected_interval_hours", Integer.class)),
-                instant(rs, "overdue_since"));
+                instant(rs, "overdue_since"), rs.getBoolean("synthetic"));
     }
 
     private SyncRun run(ResultSet rs, int row) throws SQLException {

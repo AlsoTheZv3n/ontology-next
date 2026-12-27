@@ -151,6 +151,8 @@ public class EmbeddingService {
             JsonNode value = entry.getValue();
             if (value.isString() || value.isNumber()) {
                 sb.append(entry.getKey()).append(": ").append(value.asString()).append(". ");
+            } else if (value.path("code").isString() && value.path("display").isString()) {   // a coded value
+                sb.append(entry.getKey()).append(": ").append(value.path("display").asString()).append(". ");
             }
         });
         return sb.toString().strip();

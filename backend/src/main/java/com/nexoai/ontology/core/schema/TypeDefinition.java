@@ -37,6 +37,11 @@ public record TypeDefinition(UUID id, String name, String displayName, String de
                 "Object type " + name + " has no property '" + propertyName + "'"));
     }
 
+    /** Whether its objects say something about the health of people. */
+    public boolean clinical() {
+        return properties.stream().anyMatch(p -> p.sensitivity() == Sensitivity.CLINICAL);
+    }
+
     public Optional<Property> primaryKey() {
         return properties.stream().filter(Property::primaryKey).findFirst();
     }

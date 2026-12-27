@@ -17,6 +17,10 @@ public enum PropertyDataType {
     ENUM,
     /** {@code {"lat": …, "lon": …}} */
     GEO_POINT,
+    /** An entry of a code system: {@code {"system": "http://loinc.org", "code": "4548-4", "display": …}} */
+    CODED,
+    /** A measured amount: {@code {"value": 7.2, "unit": "%", "code": …}}, where {@code code} is a unit of UCUM */
+    QUANTITY,
     JSON,
     ARRAY;
 

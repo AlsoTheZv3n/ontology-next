@@ -86,6 +86,13 @@ class Survivorship {
         return change;
     }
 
+    /** What a source changes in an object that it did not know before. What a person entered stays. */
+    JsonNode contribute(TypeDefinition type, ObjectNode current, JsonNode state, Statement own, List<Statement> others) {
+        ObjectNode change = (ObjectNode) change(type, JsonNodeFactory.instance.objectNode(), state, own, others);
+        List.copyOf(change.propertyNames()).stream().filter(name -> entered(type, name, current, others)).forEach(change::remove);
+        return change;
+    }
+
     /**
      * What an object loses when a source no longer has it: the values that only this source delivered. Values that a person
      * changed since stay, and where another source has a value, that one takes its place.

@@ -33,7 +33,7 @@ class SyncScheduleTest {
 
     private static DataSource source(String cron, int failures) {
         return new DataSource(UUID.randomUUID(), "s", "s", ConnectorType.CSV, JsonNodeFactory.instance.objectNode(), UUID.randomUUID(), Map.of(),
-                List.of(), cron, null, true, 100, true, null, null, null, failures, null, null, DataSource.Terms.NONE, null);
+                List.of(), cron, null, true, 100, true, null, null, null, failures, null, null, DataSource.Terms.NONE, null, false);
     }
 
     @Test
