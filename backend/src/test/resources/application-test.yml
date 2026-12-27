@@ -16,3 +16,8 @@ nexo:
       password: platform-correct-horse
     allowed-origins: https://app.nexo.example
     metrics-token: scrape-9b1f7c3a5e2d4068-token
+  outbound:
+    # The stub servers of the tests
+    allowed-private-hosts: localhost
+  jobs:
+    poll-interval: 50ms

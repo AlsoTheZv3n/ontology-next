@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import com.nexoai.ontology.adapters.in.rest.GlobalExceptionHandler;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import graphql.GraphQLError;
@@ -33,7 +34,8 @@ public class GraphQlErrorResolver extends DataFetcherExceptionResolverAdapter {
                     error(env, ErrorCode.UNAUTHENTICATED, "Authentication required", List.of());
             case DataIntegrityViolationException e -> {
                 log.warn("Integrity violation: {}", e.getMostSpecificCause().getMessage());
-                yield error(env, ErrorCode.CONFLICT, "The change conflicts with existing data", List.of());
+                ErrorCode code = GlobalExceptionHandler.codeOf(e);
+                yield error(env, code, GlobalExceptionHandler.messageOf(code), List.of());
             }
             default -> {
                 log.error("Unhandled error in GraphQL field {}", env.getExecutionStepInfo().getPath(), ex);

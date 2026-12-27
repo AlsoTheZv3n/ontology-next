@@ -1,102 +1,98 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
-import com.nexoai.ontology.core.tenant.TenantContext;
-import org.springframework.security.access.prepost.PreAuthorize;
-import com.nexoai.ontology.core.exception.OntologyException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.core.domain.action.ActionResult;
-import com.nexoai.ontology.core.domain.object.OntologyObject;
-import com.nexoai.ontology.core.service.action.ActionEngine;
-import com.nexoai.ontology.core.service.object.OntologyObjectService;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectTypeRepository;
+import com.nexoai.ontology.adapters.in.graphql.OntologyQueryResolver.ActionTypeView;
+import com.nexoai.ontology.core.action.ActionEngine;
+import com.nexoai.ontology.core.action.ActionResult;
+import com.nexoai.ontology.core.action.ActionType;
+import com.nexoai.ontology.core.object.ChangeSource;
+import com.nexoai.ontology.core.object.LinkService;
+import com.nexoai.ontology.core.object.ObjectWriter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.graphql.data.method.annotation.Argument;
 import org.springframework.graphql.data.method.annotation.MutationMapping;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+/** Changes objects and links directly, or through actions. */
 @Controller
 @RequiredArgsConstructor
 public class OntologyMutationResolver {
 
-    private final ActionEngine actionEngine;
-    private final OntologyObjectService objectService;
-    private final JpaObjectTypeRepository objectTypeRepository;
-    private final ObjectMapper objectMapper;
+    record ActionResultView(boolean success, String status, UUID objectId, String message, UUID auditLogId) {
+        static ActionResultView of(ActionResult r) {
+            return new ActionResultView(r.success(), r.status().name(), r.objectId(), r.message(), r.recordId());
+        }
+    }
+
+    private final ActionEngine actions;
+    private final ObjectWriter writer;
+    private final LinkService links;
+    private final InputMapper input;
 
     @MutationMapping
-    @PreAuthorize("hasAuthority('actions:execute')")
-    public Map<String, Object> executeAction(@Argument String actionType,
-                                              @Argument String objectId,
-                                              @Argument Object params) {
-        UUID objId = objectId != null ? UUID.fromString(objectId) : null;
-        JsonNode paramsNode = objectMapper.valueToTree(params);
-
-        ActionResult result = actionEngine.executeAction(actionType, objId, paramsNode, TenantContext.getCurrentUser());
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("success", result.isSuccess());
-        response.put("objectId", result.getObjectId() != null ? result.getObjectId().toString() : null);
-        response.put("message", result.getMessage());
-        response.put("auditLogId", result.getAuditLogId().toString());
-        return response;
+    @PreAuthorize("hasAuthority('objects:write')")
+    public ObjectView createObject(@Argument String objectType, @Argument Map<String, Object> properties) {
+        return ObjectView.of(writer.create(objectType, input.json(properties), ChangeSource.USER));
     }
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:write')")
-    public Map<String, Object> createObject(@Argument String objectType,
-                                             @Argument Object properties) {
-        JsonNode propsNode = objectMapper.valueToTree(properties);
-        OntologyObject created = objectService.createObject(objectType, propsNode);
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("id", created.getId().toString());
-        response.put("objectType", created.getObjectTypeName());
-        response.put("properties", created.getProperties());
-        response.put("createdAt", created.getCreatedAt());
-        response.put("updatedAt", created.getUpdatedAt());
-        return response;
+    public ObjectView updateObject(@Argument UUID objectId, @Argument Map<String, Object> properties,
+                                   @Argument Integer expectedVersion) {
+        return ObjectView.of(writer.update(objectId, input.json(properties),
+                expectedVersion == null ? null : expectedVersion.longValue(), ChangeSource.USER));
     }
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:delete')")
-    public boolean deleteObject(@Argument String objectType, @Argument String objectId) {
-        return objectService.deleteObject(objectType, UUID.fromString(objectId));
+    public boolean deleteObject(@Argument UUID objectId, @Argument Integer expectedVersion) {
+        writer.delete(objectId, expectedVersion == null ? null : expectedVersion.longValue(), ChangeSource.USER);
+        return true;
     }
 
     @MutationMapping
+    @PreAuthorize("hasAuthority('objects:write')")
+    public LinkService.Link createLink(@Argument String linkType, @Argument UUID sourceId, @Argument UUID targetId) {
+        return links.create(linkType, sourceId, targetId, ChangeSource.USER);
+    }
+
+    @MutationMapping
+    @PreAuthorize("hasAuthority('objects:write')")
+    public boolean deleteLink(@Argument String linkType, @Argument UUID sourceId, @Argument UUID targetId) {
+        links.delete(linkType, sourceId, targetId, ChangeSource.USER);
+        return true;
+    }
+
+    @MutationMapping
+    @PreAuthorize("hasAuthority('actions:execute')")
+    public ActionResultView executeAction(@Argument String actionType, @Argument UUID objectId,
+                                          @Argument Map<String, Object> params) {
+        return ActionResultView.of(actions.execute(actionType, objectId, input.json(params)));
+    }
+
+    /** Whether an approval is needed from somebody else is decided by the engine. */
+    @MutationMapping
+    @PreAuthorize("hasAuthority('actions:execute')")
+    public ActionResultView decideAction(@Argument UUID id, @Argument boolean approved, @Argument String comment) {
+        return ActionResultView.of(actions.decide(id, approved, comment, null));
+    }
+
+    record RegisterActionTypeInput(String apiName, String displayName, String description, String targetObjectType,
+                                   ActionType.Operation operation, Boolean requiresApproval, Boolean allowSelfApproval,
+                                   List<ActionType.Rule> validationRules, List<Map<String, Object>> sideEffects) {}
+
+    @MutationMapping
     @PreAuthorize("hasAuthority('actions:manage')")
-    public Map<String, Object> registerActionType(@Argument Map<String, Object> input) {
-        String apiName = (String) input.get("apiName");
-        String displayName = (String) input.get("displayName");
-        String targetObjectType = (String) input.get("targetObjectType");
-        Boolean requiresApproval = input.get("requiresApproval") != null
-                ? (Boolean) input.get("requiresApproval") : false;
-
-        UUID targetTypeId = objectTypeRepository.findByIsActiveTrue().stream()
-                .filter(ot -> ot.getApiName().equals(targetObjectType))
-                .findFirst()
-                .map(ot -> ot.getId())
-                .orElseThrow(() -> OntologyException.notFound("ObjectType", targetObjectType));
-
-        JsonNode validationRules = objectMapper.valueToTree(input.get("validationRules"));
-        JsonNode sideEffects = objectMapper.valueToTree(input.get("sideEffects"));
-
-        var actionType = actionEngine.registerActionType(apiName, displayName, targetTypeId,
-                requiresApproval, validationRules, sideEffects, null);
-
-        String targetName = objectTypeRepository.findById(actionType.getTargetObjectTypeId())
-                .map(t -> t.getApiName()).orElse("unknown");
-
-        return Map.of(
-                "id", actionType.getId().toString(),
-                "apiName", actionType.getApiName(),
-                "displayName", actionType.getDisplayName(),
-                "targetObjectType", targetName,
-                "requiresApproval", actionType.isRequiresApproval(),
-                "validationRules", actionType.getValidationRules()
-        );
+    public ActionTypeView registerActionType(@Argument RegisterActionTypeInput input) {
+        List<ActionType.SideEffectConfig> effects = input.sideEffects() == null ? List.of() : input.sideEffects().stream()
+                .map(e -> new ActionType.SideEffectConfig((String) e.get("type"), this.input.json(e.get("config")))).toList();
+        return ActionTypeView.of(actions.register(new ActionEngine.Definition(input.apiName(), input.displayName(),
+                input.description(), input.targetObjectType(), input.operation(),
+                Boolean.TRUE.equals(input.requiresApproval()), Boolean.TRUE.equals(input.allowSelfApproval()),
+                input.validationRules(), effects)));
     }
 }

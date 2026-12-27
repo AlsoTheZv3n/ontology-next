@@ -2,16 +2,84 @@ type OntologyObject {
     id: ID!
     objectType: String!
     properties: JSON!
-    linkedObjects(linkType: String!): [OntologyObject!]!
+    "Counts the changes. Pass it as expectedVersion to detect concurrent updates."
+    version: Int!
+    linkedObjects(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [OntologyObject!]!
     createdAt: DateTime!
     updatedAt: DateTime
 }
 
+type ObjectLink {
+    id: ID!
+    linkType: String!
+    sourceId: ID!
+    targetId: ID!
+}
+
+enum LinkDirection {
+    OUTGOING
+    INCOMING
+    BOTH
+}
+
 type ObjectPage {
     items: [OntologyObject!]!
+    "Counted only when requested."
     totalCount: Int!
     hasNextPage: Boolean!
+    "Pass it in pagination to get the next page. Null on the last page."
     cursor: String
+}
+
+"All filters have to match. Values are compared according to the type of the property."
+input FilterInput {
+    property: String!
+    operator: FilterOperator!
+    "For IS_NULL: false to find objects that have the property."
+    value: JSON
+}
+
+enum FilterOperator {
+    EQUALS
+    NOT_EQUALS
+    GREATER_THAN
+    GREATER_OR_EQUAL
+    LESS_THAN
+    LESS_OR_EQUAL
+    "Part of a text, ignoring case, or an element of a list."
+    CONTAINS
+    IN
+    IS_NULL
+}
+
+input SortInput {
+    property: String!
+    descending: Boolean = false
+}
+
+input PaginationInput {
+    "At most 200."
+    limit: Int = 20
+    cursor: String
+}
+
+enum AggregateOperation {
+    COUNT
+    SUM
+    AVG
+    MIN
+    MAX
+}
+
+type AggregateResult {
+    group: JSON
+    value: JSON
+    count: Int!
+}
+
+type SemanticSearchResult {
+    object: OntologyObject!
+    similarity: Float!
 }
 
 type ObjectTypeSchema {
@@ -19,8 +87,10 @@ type ObjectTypeSchema {
     apiName: String!
     displayName: String!
     description: String
+    schemaVersion: Int!
     properties: [PropertyTypeSchema!]!
     linkTypes: [LinkTypeSchema!]!
+    incomingLinkTypes: [LinkTypeSchema!]!
 }
 
 type PropertyTypeSchema {
@@ -29,44 +99,23 @@ type PropertyTypeSchema {
     dataType: String!
     isPrimaryKey: Boolean!
     isRequired: Boolean!
+    enumValues: [String!]!
+    description: String
 }
 
 type LinkTypeSchema {
     apiName: String!
     displayName: String!
+    sourceObjectType: String!
     targetObjectType: String!
     cardinality: String!
-}
-
-input FilterInput {
-    property: String!
-    operator: FilterOperator!
-    value: JSON!
-}
-
-enum FilterOperator {
-    EQUALS
-    NOT_EQUALS
-    GREATER_THAN
-    LESS_THAN
-    CONTAINS
-    IN
-    IS_NULL
-}
-
-input PaginationInput {
-    limit: Int = 20
-    cursor: String
-}
-
-type SemanticSearchResult {
-    object: OntologyObject!
-    similarity: Float!
 }
 
 type GraphData {
     nodes: [GraphNode!]!
     edges: [GraphEdge!]!
+    "The graph is larger than what was returned (at most 1000 nodes)."
+    truncated: Boolean!
 }
 
 type GraphNode {
@@ -96,12 +145,14 @@ type SchemaVersion {
 
 type ObjectHistoryEntry {
     id: ID!
+    operation: String!
+    version: Int!
     schemaVersion: Int!
     properties: JSON!
     validFrom: DateTime!
     validTo: DateTime
-    changeSource: String!
-    changedBy: String!
+    changeSource: String
+    changedBy: String
 }
 
 type ObjectDiff {

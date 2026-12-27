@@ -121,4 +121,10 @@ class UserStore {
         return jdbc.update("UPDATE user_tokens SET used_at = now() "
                 + "WHERE id = ? AND purpose = 'INVITATION' AND used_at IS NULL", id) > 0;
     }
+
+    /** Sessions go with the account; invitations and resets for the address are removed as well. */
+    void delete(UUID id) {
+        jdbc.update("DELETE FROM user_tokens WHERE email = (SELECT email FROM tenant_users WHERE id = ?)", id);
+        jdbc.update("DELETE FROM tenant_users WHERE id = ?", id);
+    }
 }

@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.collab;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.notification.NotificationService;
+import com.nexoai.ontology.core.object.ObjectStore;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,7 @@ public class CollaborationService {
     private final ObjectMapper objectMapper;
     private final NotificationService notificationService;
     private final MeterRegistry meterRegistry;
+    private final ObjectStore objects;
 
     private static final Pattern MENTION_PATTERN = Pattern.compile("@([\\w.+-]+@[\\w.-]+)");
 
@@ -38,6 +40,7 @@ public class CollaborationService {
 
     public Map<String, Object> addComment(UUID tenantId, UUID objectId, String author, String content) {
         UUID commentId = UUID.randomUUID();
+        objects.get(objectId);
 
         List<String> mentions = extractMentions(content);
 
@@ -139,6 +142,7 @@ public class CollaborationService {
     }
 
     public List<Map<String, Object>> getComments(UUID objectId) {
+        objects.get(objectId);
         return jdbcTemplate.queryForList(
                 """
                 SELECT * FROM object_comments
@@ -151,6 +155,7 @@ public class CollaborationService {
     // --- Watches ---
 
     public Map<String, Object> watch(UUID tenantId, UUID objectId, String email) {
+        objects.get(objectId);
         // Toggle: if already watching, unwatch; otherwise watch
         int deleted = jdbcTemplate.update(
                 "DELETE FROM object_watches WHERE object_id = ?::uuid AND user_email = ?",
@@ -180,6 +185,7 @@ public class CollaborationService {
     }
 
     public List<Map<String, Object>> getWatchers(UUID objectId) {
+        objects.get(objectId);
         return jdbcTemplate.queryForList(
                 """
                 SELECT * FROM object_watches

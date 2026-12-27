@@ -1,5 +1,7 @@
 package com.nexoai.ontology.core.notification;
 
+import com.nexoai.ontology.core.net.OutboundHttp;
+import com.nexoai.ontology.core.net.OutboundPolicy;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -12,7 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
+
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
@@ -71,7 +73,7 @@ class NotificationDispatcherTest {
 
     @Test
     void slack_channel_posts_block_kit_payload() throws Exception {
-        SlackChannel slack = new SlackChannel(mapper, HttpClient.newHttpClient());
+        SlackChannel slack = new SlackChannel(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
 
         var r = slack.send(req("Sync failed"), slackCfg());
 
@@ -86,7 +88,7 @@ class NotificationDispatcherTest {
     @Test
     void slack_channel_fails_gracefully_on_500_response() {
         nextStatus.set(500);
-        SlackChannel slack = new SlackChannel(mapper, HttpClient.newHttpClient());
+        SlackChannel slack = new SlackChannel(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
 
         var r = slack.send(req("x"), slackCfg());
 
@@ -96,7 +98,7 @@ class NotificationDispatcherTest {
 
     @Test
     void slack_channel_fails_when_webhookUrl_missing() {
-        SlackChannel slack = new SlackChannel(mapper, HttpClient.newHttpClient());
+        SlackChannel slack = new SlackChannel(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
         var r = slack.send(req("x"), mapper.createObjectNode());
         assertThat(r.success()).isFalse();
         assertThat(r.error()).contains("webhookUrl");
@@ -104,7 +106,7 @@ class NotificationDispatcherTest {
 
     @Test
     void teams_channel_posts_message_card() throws Exception {
-        TeamsChannel teams = new TeamsChannel(mapper, HttpClient.newHttpClient());
+        TeamsChannel teams = new TeamsChannel(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
         var cfg = mapper.createObjectNode();
         cfg.put("webhookUrl", "http://127.0.0.1:" + port + "/hook");
 
@@ -119,8 +121,8 @@ class NotificationDispatcherTest {
     @Test
     void dispatcher_fans_out_to_multiple_channels() throws Exception {
         MeterRegistry metrics = new SimpleMeterRegistry();
-        SlackChannel slack = new SlackChannel(mapper, HttpClient.newHttpClient());
-        TeamsChannel teams = new TeamsChannel(mapper, HttpClient.newHttpClient());
+        SlackChannel slack = new SlackChannel(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
+        TeamsChannel teams = new TeamsChannel(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
         NotificationDispatcher dispatcher = new NotificationDispatcher(
                 List.of(slack, teams), metrics);
 

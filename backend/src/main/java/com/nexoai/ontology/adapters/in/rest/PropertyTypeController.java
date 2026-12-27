@@ -30,7 +30,7 @@ public class PropertyTypeController {
         PropertyTypeCommand command = new PropertyTypeCommand(
                 request.apiName(), request.displayName(), request.dataType(),
                 request.isPrimaryKey(), request.isRequired(), request.isIndexed(),
-                request.defaultValue(), request.description());
+                request.defaultValue(), request.description(), request.enumValues());
 
         PropertyType created = managePropertyUseCase.addProperty(objectTypeId, command);
         return ResponseEntity.status(HttpStatus.CREATED).body(PropertyTypeResponse.from(created));

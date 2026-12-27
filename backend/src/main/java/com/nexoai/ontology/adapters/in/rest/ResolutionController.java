@@ -1,46 +1,59 @@
 package com.nexoai.ontology.adapters.in.rest;
 
-import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.entityresolution.ResolutionService;
-import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.entityresolution.ResolutionService.Decision;
+import com.nexoai.ontology.core.entityresolution.ResolutionService.Pair;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * REST endpoints for the entity-resolution review workflow.
- *
- * GET  /api/v1/resolution/pending          -> list pending duplicate candidates
- * POST /api/v1/resolution/{id}/approve     -> confirm that A and B are duplicates
- * POST /api/v1/resolution/{id}/reject      -> mark as not duplicates
- */
+/** Review of possible duplicates. */
 @RestController
 @RequestMapping("/api/v1/resolution")
 @RequiredArgsConstructor
 public class ResolutionController {
 
-    private final ResolutionService resolutionService;
+    private final ResolutionService resolution;
 
     @GetMapping("/pending")
     @PreAuthorize("hasAuthority('quality:read')")
-    public ResponseEntity<List<Map<String, Object>>> pending(
-            @RequestParam(defaultValue = "50") int limit) {
-        return ResponseEntity.ok(resolutionService.pending(Math.min(limit, 200)));
+    public List<Pair> pending(@RequestParam(defaultValue = "50") int limit) {
+        return resolution.pending(limit);
+    }
+
+    @PostMapping("/scan")
+    @PreAuthorize("hasAuthority('quality:manage')")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public Map<String, Integer> scan(@RequestParam String objectType) {
+        return Map.of("objects", resolution.scan(objectType));
     }
 
     @PostMapping("/{id}/approve")
     @PreAuthorize("hasAuthority('quality:manage')")
-    public ResponseEntity<Map<String, Object>> approve(@PathVariable UUID id) {
-        return ResponseEntity.ok(resolutionService.approve(id, TenantContext.getCurrentUser()));
+    public Decision approve(@PathVariable UUID id, @RequestParam(required = false) UUID winner) {
+        return resolution.approve(id, winner);
     }
 
     @PostMapping("/{id}/reject")
     @PreAuthorize("hasAuthority('quality:manage')")
-    public ResponseEntity<Map<String, Object>> reject(@PathVariable UUID id) {
-        return ResponseEntity.ok(resolutionService.reject(id, TenantContext.getCurrentUser()));
+    public Decision reject(@PathVariable UUID id) {
+        return resolution.reject(id);
+    }
+
+    @PostMapping("/{id}/undo")
+    @PreAuthorize("hasAuthority('quality:manage')")
+    public Decision undo(@PathVariable UUID id) {
+        return resolution.undo(id);
     }
 }

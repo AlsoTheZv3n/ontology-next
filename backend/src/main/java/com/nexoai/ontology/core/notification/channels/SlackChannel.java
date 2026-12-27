@@ -1,33 +1,24 @@
 package com.nexoai.ontology.core.notification.channels;
 
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.net.OutboundHttp;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.notification.NotificationChannel;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Posts a Block Kit message to a Slack Incoming Webhook URL. No extra dependencies —
- * uses the JDK HttpClient so unit tests can swap it for a local stub server.
- * Transport failures never throw: return a DeliveryResult with success=false so
- * the dispatcher's retry bookkeeping stays consistent across channels.
- */
+/** Posts to an incoming webhook of Slack. Config: {@code webhookUrl}. */
 @Component
-@Slf4j
 @RequiredArgsConstructor
 public class SlackChannel implements NotificationChannel {
 
     private final ObjectMapper mapper;
-    private final HttpClient httpClient;
+    private final OutboundHttp http;
 
     @Override public String name() { return "SLACK"; }
 
@@ -50,23 +41,10 @@ public class SlackChannel implements NotificationChannel {
                 )
         );
         try {
-            String body = mapper.writeValueAsString(payload);
-            HttpRequest r = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(r, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300) return DeliveryResult.ok();
-            return DeliveryResult.fail("HTTP " + resp.statusCode() + ": " + truncate(resp.body()));
-        } catch (Exception e) {
-            log.warn("Slack delivery failed: {}", e.getMessage());
+            OutboundHttp.Response response = http.postJson(url, Map.of(), mapper.writeValueAsString(payload), Duration.ofSeconds(10));
+            return response.ok() ? DeliveryResult.ok() : DeliveryResult.fail("HTTP " + response.status());
+        } catch (OntologyException e) {
             return DeliveryResult.fail(e.getMessage());
         }
-    }
-
-    private static String truncate(String s) {
-        if (s == null) return "";
-        return s.length() > 200 ? s.substring(0, 200) : s;
     }
 }

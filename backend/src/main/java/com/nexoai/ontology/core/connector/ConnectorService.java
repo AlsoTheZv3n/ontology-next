@@ -6,7 +6,8 @@ import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.DataSourceDefinitionEntity;
 import com.nexoai.ontology.adapters.out.persistence.entity.SyncResultLogEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaDataSourceRepository;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectTypeRepository;
+import com.nexoai.ontology.core.object.PlanLimits;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaSyncResultLogRepository;
 import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
@@ -25,7 +26,8 @@ public class ConnectorService {
 
     private final JpaDataSourceRepository dataSourceRepository;
     private final JpaSyncResultLogRepository syncResultLogRepository;
-    private final JpaObjectTypeRepository objectTypeRepository;
+    private final SchemaCatalog schema;
+    private final PlanLimits limits;
     private final ConnectorRegistry connectorRegistry;
     private final SyncJob syncJob;
     private final ObjectMapper objectMapper;
@@ -38,11 +40,8 @@ public class ConnectorService {
             throw new OntologyException("DataSource already exists: " + apiName);
         }
 
-        UUID objectTypeId = objectTypeRepository.findByIsActiveTrue().stream()
-                .filter(ot -> ot.getApiName().equals(targetObjectType))
-                .findFirst()
-                .map(ot -> ot.getId())
-                .orElseThrow(() -> OntologyException.notFound("ObjectType", targetObjectType));
+        UUID objectTypeId = schema.type(targetObjectType).id();
+        limits.checkConnectors();
 
         DataSourceDefinitionEntity entity = DataSourceDefinitionEntity.builder()
                 .apiName(apiName)

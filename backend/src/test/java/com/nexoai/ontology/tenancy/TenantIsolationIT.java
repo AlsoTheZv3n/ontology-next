@@ -58,7 +58,7 @@ class TenantIsolationIT extends IntegrationTest {
 
         assertThat(cannotSee(a, customerOfB)).isTrue();
         assertThat(cannotSee(b, customerOfA)).isTrue();
-        assertThat(b.api().graphql("mutation($id: ID!){ deleteObject(objectType: \"Customer\", objectId: $id) }",
+        assertThat(b.api().graphql("mutation($id: ID!){ deleteObject(objectId: $id) }",
                 Map.of("id", customerOfA)).hasGraphQlErrors()).isTrue();
         assertThat(names(a)).containsExactly("Alpha AG");
 

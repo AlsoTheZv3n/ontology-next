@@ -1,5 +1,7 @@
 type ActionResult {
     success: Boolean!
+    "PENDING_APPROVAL, EXECUTED, FAILED or REJECTED"
+    status: String!
     objectId: ID
     message: String
     auditLogId: ID!
@@ -9,11 +11,19 @@ type ActionLogEntry {
     id: ID!
     actionType: String!
     objectId: ID
-    performedBy: String!
     status: String!
-    beforeState: JSON
-    afterState: JSON
+    performedBy: String!
     performedAt: DateTime!
+    params: JSON
+    beforeState: JSON
+    "The state after the action, or the expected one while it waits for approval."
+    afterState: JSON
+    "Why the agent proposed it."
+    reasoning: String
+    decidedBy: String
+    decidedAt: DateTime
+    decisionComment: String
+    errorMessage: String
 }
 
 type ActionTypeSchema {
@@ -21,26 +31,39 @@ type ActionTypeSchema {
     apiName: String!
     displayName: String!
     targetObjectType: String!
+    operation: String!
     requiresApproval: Boolean!
     validationRules: JSON!
+}
+
+enum ActionOperation {
+    CREATE
+    UPDATE
+    DELETE
 }
 
 input RegisterActionTypeInput {
     apiName: String!
     displayName: String!
+    description: String
     targetObjectType: String!
-    requiresApproval: Boolean
+    operation: ActionOperation = UPDATE
+    requiresApproval: Boolean = false
+    "Whether the person who requested the action may approve it."
+    allowSelfApproval: Boolean = false
     validationRules: [ValidationRuleInput!]
     sideEffects: [SideEffectInput!]
 }
 
 input ValidationRuleInput {
     property: String!
+    "NOT_NULL, MIN:n, MAX:n or REGEX:pattern"
     rule: String!
     errorMessage: String!
 }
 
 input SideEffectInput {
+    "WEBHOOK (config: url) or N8N (config: webhookUrl)"
     type: String!
     config: JSON!
 }

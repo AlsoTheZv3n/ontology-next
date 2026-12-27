@@ -128,6 +128,13 @@ public class UserService {
         audit.record("SECURITY", "PASSWORD_CHANGED", "user", me.id(), Map.of());
     }
 
+    /** Deletes the account and its sessions, as opposed to deactivating it. */
+    public void removeAccount(UUID id) {
+        UserAccount user = users.byId(id);
+        keepAnOwner(user);
+        users.delete(id);
+    }
+
     private static void requireOwnerFor(Role role) {
         if (role == Role.OWNER) CurrentUser.requirePermission(Permission.TENANT_MANAGE);
     }

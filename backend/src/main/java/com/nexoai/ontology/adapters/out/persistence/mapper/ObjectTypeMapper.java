@@ -21,6 +21,7 @@ public class ObjectTypeMapper {
                 .icon(entity.getIcon())
                 .color(entity.getColor())
                 .isActive(entity.isActive())
+                .unknownProperties(entity.getUnknownProperties())
                 .properties(entity.getProperties().stream()
                         .map(this::toPropertyDomain)
                         .collect(Collectors.toList()))
@@ -38,6 +39,7 @@ public class ObjectTypeMapper {
                 .icon(domain.getIcon())
                 .color(domain.getColor())
                 .isActive(domain.isActive())
+                .unknownProperties(domain.getUnknownProperties())
                 .build();
 
         if (domain.getProperties() != null) {
@@ -62,6 +64,7 @@ public class ObjectTypeMapper {
                 .isIndexed(entity.isIndexed())
                 .defaultValue(entity.getDefaultValue())
                 .description(entity.getDescription())
+                .enumValues(entity.getEnumValues())
                 .createdAt(entity.getCreatedAt())
                 .build();
     }
@@ -77,6 +80,7 @@ public class ObjectTypeMapper {
                 .isIndexed(domain.isIndexed())
                 .defaultValue(domain.getDefaultValue())
                 .description(domain.getDescription())
+                .enumValues(domain.getEnumValues())
                 .build();
     }
 }

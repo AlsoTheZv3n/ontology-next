@@ -1,0 +1,41 @@
+package com.nexoai.ontology.core.agent;
+
+import com.nexoai.ontology.core.exception.ErrorCode;
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.llm.LlmToolDefinition;
+import com.nexoai.ontology.core.security.CurrentUser;
+import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** All tools of the agent, limited to what the user on whose behalf it acts may do. */
+@Component
+class AgentTools {
+
+    private final Map<String, AgentTool> tools = new LinkedHashMap<>();
+
+    AgentTools(List<AgentToolset> toolsets) {
+        for (AgentToolset toolset : toolsets) {
+            for (AgentTool tool : toolset.tools()) {
+                if (tools.put(tool.definition().name(), tool) != null) {
+                    throw new IllegalStateException("Two agent tools are named " + tool.definition().name());
+                }
+            }
+        }
+    }
+
+    List<LlmToolDefinition> definitions() {
+        return tools.values().stream().filter(t -> CurrentUser.has(t.permission())).map(AgentTool::definition).toList();
+    }
+
+    Object run(String name, JsonNode arguments, UUID sessionId) {
+        AgentTool tool = tools.get(name);
+        if (tool == null) throw new OntologyException(ErrorCode.NOT_FOUND, "There is no tool " + name);
+        CurrentUser.requirePermission(tool.permission());
+        return tool.function().run(arguments, sessionId);
+    }
+}

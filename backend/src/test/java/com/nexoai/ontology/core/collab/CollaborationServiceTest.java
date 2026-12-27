@@ -30,7 +30,7 @@ class CollaborationServiceTest {
         jdbc = mock(JdbcTemplate.class);
         notifications = mock(NotificationService.class);
         service = new CollaborationService(jdbc, new ObjectMapper(), notifications,
-                new SimpleMeterRegistry());
+                new SimpleMeterRegistry(), mock(com.nexoai.ontology.core.object.ObjectStore.class));
         tenantId = UUID.randomUUID();
         objectId = UUID.randomUUID();
         when(jdbc.queryForMap(anyString(), anyString())).thenReturn(new HashMap<>());

@@ -33,13 +33,13 @@ public class ObjectTypeController {
                     .map(p -> new PropertyTypeCommand(
                             p.apiName(), p.displayName(), p.dataType(),
                             p.isPrimaryKey(), p.isRequired(), p.isIndexed(),
-                            p.defaultValue(), p.description()))
+                            p.defaultValue(), p.description(), p.enumValues()))
                     .toList()
                 : List.of();
 
         RegisterObjectTypeCommand command = new RegisterObjectTypeCommand(
                 request.apiName(), request.displayName(), request.description(),
-                request.icon(), request.color(), props);
+                request.icon(), request.color(), request.unknownProperties(), props);
 
         ObjectType created = registerUseCase.registerObjectType(command);
         return ResponseEntity.status(HttpStatus.CREATED).body(ObjectTypeResponse.from(created));

@@ -1,0 +1,5 @@
+{"model":"model-1","max_tokens":1000,"system":"Be brief.","messages":[
+  {"role":"user","content":"How many customers?"},
+  {"role":"assistant","content":[{"type":"tool_use","id":"toolu_01","name":"count","input":{"type":"Customer"}},{"type":"tool_use","id":"toolu_02","name":"count","input":{"type":"Order"}}]},
+  {"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_01","content":"{\"data\":42}"},{"type":"tool_result","tool_use_id":"toolu_02","content":"{\"data\":7}"}]}],
+ "tools":[{"name":"count","description":"Counts objects","input_schema":{"type":"object","properties":{"type":{"type":"string"}},"required":["type"]}}]}

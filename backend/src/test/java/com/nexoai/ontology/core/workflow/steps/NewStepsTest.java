@@ -1,11 +1,14 @@
 package com.nexoai.ontology.core.workflow.steps;
 
+import com.nexoai.ontology.core.net.OutboundHttp;
+import com.nexoai.ontology.core.net.OutboundPolicy;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.notification.NotificationChannel;
 import com.nexoai.ontology.core.notification.NotificationDispatcher;
-import com.nexoai.ontology.core.domain.action.ActionResult;
-import com.nexoai.ontology.core.service.action.ActionEngine;
+import com.nexoai.ontology.core.action.ActionRecord;
+import com.nexoai.ontology.core.action.ActionResult;
+import com.nexoai.ontology.core.action.ActionEngine;
 import com.nexoai.ontology.core.workflow.WorkflowContext;
 import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
 import com.sun.net.httpserver.HttpServer;
@@ -14,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
-import java.net.http.HttpClient;
+
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
@@ -98,7 +101,7 @@ class NewStepsTest {
         });
         server.start();
         try {
-            var step = new WebhookStep(mapper, HttpClient.newHttpClient());
+            var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
             var cfg = mapper.readTree("{\"url\":\"" + url + "\",\"body\":{\"alert\":\"x\"}}");
 
@@ -123,7 +126,7 @@ class NewStepsTest {
         });
         server.start();
         try {
-            var step = new WebhookStep(mapper, HttpClient.newHttpClient());
+            var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
             String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/hook";
             var cfg = mapper.readTree("{\"url\":\"" + url + "\"}");
 
@@ -138,7 +141,7 @@ class NewStepsTest {
 
     @Test
     void webhook_step_rejects_missing_url() throws Exception {
-        var step = new WebhookStep(mapper, HttpClient.newHttpClient());
+        var step = new WebhookStep(mapper, new OutboundHttp(new OutboundPolicy(java.util.List.of("127.0.0.1", "localhost"))));
         var r = step.execute(mapper.readTree("{}"), ctx());
         assertThat(r.status()).isEqualTo("FAILED");
         assertThat(r.error()).contains("url");
@@ -150,8 +153,8 @@ class NewStepsTest {
     void execute_action_step_calls_action_engine_with_resolved_objectId() throws Exception {
         var engine = mock(ActionEngine.class);
         UUID resultObjectId = UUID.randomUUID();
-        when(engine.executeAction(eq("addTag"), any(UUID.class), any(JsonNode.class), eq("workflow")))
-                .thenReturn(ActionResult.success(resultObjectId, UUID.randomUUID()));
+        when(engine.execute(eq("addTag"), any(UUID.class), any(JsonNode.class)))
+                .thenReturn(new ActionResult(ActionRecord.Status.EXECUTED, resultObjectId, null, UUID.randomUUID()));
         var step = new ExecuteActionStep(engine, mapper);
 
         UUID objectId = UUID.randomUUID();
@@ -162,7 +165,7 @@ class NewStepsTest {
         var r = step.execute(cfg, ctx);
 
         assertThat(r.status()).isEqualTo("OK");
-        verify(engine).executeAction(eq("addTag"), eq(objectId), any(), eq("workflow"));
+        verify(engine).execute(eq("addTag"), eq(objectId), any());
     }
 
     @Test

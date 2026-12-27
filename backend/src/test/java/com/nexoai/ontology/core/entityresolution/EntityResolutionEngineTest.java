@@ -1,219 +1,89 @@
 package com.nexoai.ontology.core.entityresolution;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
-import org.junit.jupiter.api.BeforeEach;
+import com.nexoai.ontology.core.entityresolution.EntityResolutionEngine.Candidate;
+import com.nexoai.ontology.core.entityresolution.EntityResolutionEngine.MatchType;
+import com.nexoai.ontology.core.object.ObjectStore;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
-import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-/**
- * Tests the three detection strategies (EXACT, FUZZY, SEMANTIC) and confidence thresholds.
- * Uses an in-memory fake repository to avoid DB dependencies.
- */
 class EntityResolutionEngineTest {
 
-    private JpaOntologyObjectRepository repo;
-    private EntityResolutionEngine engine;
-    private ObjectMapper mapper;
-    private UUID customerTypeId;
+    private static final UUID TYPE = UUID.randomUUID();
+    private final ObjectStore store = mock(ObjectStore.class);
+    private final EntityResolutionEngine engine = new EntityResolutionEngine(store);
 
-    @BeforeEach
-    void setUp() {
-        repo = mock(JpaOntologyObjectRepository.class);
-        mapper = new ObjectMapper();
-        engine = new EntityResolutionEngine(repo, mapper);
-        customerTypeId = UUID.randomUUID();
+    private static OntologyObject object(String json) {
+        return OntologyObject.builder().id(UUID.randomUUID()).objectTypeId(TYPE)
+                .properties(new ObjectMapper().readTree(json)).build();
     }
 
     @Test
-    void exact_email_match_returns_confidence_0_99() throws Exception {
-        UUID subjectId = UUID.randomUUID();
-        UUID peerId = UUID.randomUUID();
-        JsonNode subjectProps = mapper.readTree(
-                "{\"name\":\"Acme Corporation\",\"email\":\"info@acme.com\"}");
-
-        OntologyObjectEntity peer = OntologyObjectEntity.builder()
-                .id(peerId)
-                .objectTypeId(customerTypeId)
-                .properties("{\"name\":\"Acme Corp\",\"email\":\"info@acme.com\"}")
-                .createdAt(Instant.now())
-                .build();
-        when(repo.findAll()).thenReturn(List.of(peer));
-
-        OntologyObject subject = OntologyObject.builder()
-                .id(subjectId)
-                .objectTypeId(customerTypeId)
-                .objectTypeName("Customer")
-                .properties(subjectProps)
-                .build();
-
-        List<EntityResolutionEngine.Candidate> candidates = engine.findDuplicates(subject, 10);
-
-        assertThat(candidates).hasSize(1);
-        var c = candidates.get(0);
-        assertThat(c.matchType()).isEqualTo("EXACT");
+    void an_equal_identity_field_is_an_exact_match_whatever_the_name() {
+        Candidate c = EntityResolutionEngine.compare(object("{\"name\":\"Acme\",\"email\":\"Info@Acme.com \"}"),
+                object("{\"name\":\"Something else\",\"email\":\"info@acme.com\"}")).orElseThrow();
+        assertThat(c.matchType()).isEqualTo(MatchType.EXACT);
         assertThat(c.confidence()).isEqualTo(0.99);
-        assertThat(c.features()).containsEntry("exact_field", "email");
-        assertThat(c.objectId()).isEqualTo(peerId);
+        assertThat(c.features()).containsEntry("field", "email");
     }
 
     @Test
-    void fuzzy_name_match_returns_confidence_between_0_75_and_0_95() throws Exception {
-        UUID subjectId = UUID.randomUUID();
-        UUID peerId = UUID.randomUUID();
-        JsonNode subjectProps = mapper.readTree(
-                "{\"name\":\"Acme Corporation\"}");
+    void phone_numbers_are_compared_without_formatting() {
+        assertThat(EntityResolutionEngine.compare(object("{\"phone\":\"+41 79 123 45 67\"}"),
+                object("{\"phone\":\"0041791234567\"}"))).isPresent();
+    }
 
-        OntologyObjectEntity peer = OntologyObjectEntity.builder()
-                .id(peerId)
-                .objectTypeId(customerTypeId)
-                .properties("{\"name\":\"Acme Corp\"}")
-                .createdAt(Instant.now())
-                .build();
-        when(repo.findAll()).thenReturn(List.of(peer));
-
-        OntologyObject subject = OntologyObject.builder()
-                .id(subjectId)
-                .objectTypeId(customerTypeId)
-                .objectTypeName("Customer")
-                .properties(subjectProps)
-                .build();
-
-        List<EntityResolutionEngine.Candidate> candidates = engine.findDuplicates(subject, 10);
-
-        assertThat(candidates).hasSize(1);
-        var c = candidates.get(0);
-        assertThat(c.matchType()).isEqualTo("FUZZY");
+    @Test
+    void a_similar_name_is_a_fuzzy_match_below_certainty() {
+        Candidate c = EntityResolutionEngine.compare(object("{\"name\":\"Acme Corporation\"}"),
+                object("{\"name\":\"Acme Corp\"}")).orElseThrow();
+        assertThat(c.matchType()).isEqualTo(MatchType.FUZZY);
         assertThat(c.confidence()).isBetween(0.75, 0.95);
     }
 
     @Test
-    void completely_different_names_return_no_candidates() throws Exception {
-        UUID subjectId = UUID.randomUUID();
-        UUID peerId = UUID.randomUUID();
-        JsonNode subjectProps = mapper.readTree("{\"name\":\"Acme Corp\"}");
-
-        OntologyObjectEntity peer = OntologyObjectEntity.builder()
-                .id(peerId)
-                .objectTypeId(customerTypeId)
-                .properties("{\"name\":\"Globex Industries\"}")
-                .createdAt(Instant.now())
-                .build();
-        when(repo.findAll()).thenReturn(List.of(peer));
-
-        OntologyObject subject = OntologyObject.builder()
-                .id(subjectId)
-                .objectTypeId(customerTypeId)
-                .objectTypeName("Customer")
-                .properties(subjectProps)
-                .build();
-
-        List<EntityResolutionEngine.Candidate> candidates = engine.findDuplicates(subject, 10);
-
-        assertThat(candidates).isEmpty();
+    void different_names_and_missing_values_do_not_match() {
+        assertThat(EntityResolutionEngine.compare(object("{\"name\":\"Acme Corp\"}"), object("{\"name\":\"Globex Industries\"}"))).isEmpty();
+        assertThat(EntityResolutionEngine.compare(object("{\"email\":\"\"}"), object("{\"email\":\"\"}"))).isEmpty();
+        assertThat(EntityResolutionEngine.compare(object("{}"), object("{}"))).isEmpty();
     }
 
     @Test
-    void self_is_excluded_from_candidates() throws Exception {
-        UUID id = UUID.randomUUID();
-        JsonNode props = mapper.readTree("{\"email\":\"x@x.com\"}");
+    void candidates_are_ordered_by_confidence_and_limited() {
+        OntologyObject fuzzy = object("{\"name\":\"Acme Corp\",\"email\":\"other@x.com\"}");
+        OntologyObject exact = object("{\"name\":\"Different\",\"email\":\"info@acme.com\"}");
+        when(store.candidates(any(), any(), any(), anyInt())).thenReturn(List.of(fuzzy, exact));
+        OntologyObject subject = object("{\"name\":\"Acme Corporation\",\"email\":\"info@acme.com\"}");
 
-        OntologyObjectEntity self = OntologyObjectEntity.builder()
-                .id(id)
-                .objectTypeId(customerTypeId)
-                .properties("{\"email\":\"x@x.com\"}")
-                .createdAt(Instant.now())
-                .build();
-        when(repo.findAll()).thenReturn(List.of(self));
-
-        OntologyObject subject = OntologyObject.builder()
-                .id(id)
-                .objectTypeId(customerTypeId)
-                .objectTypeName("Customer")
-                .properties(props)
-                .build();
-
-        List<EntityResolutionEngine.Candidate> candidates = engine.findDuplicates(subject, 10);
-
-        assertThat(candidates).isEmpty();
+        assertThat(engine.findDuplicates(subject, 10)).extracting(Candidate::objectId)
+                .containsExactly(exact.getId(), fuzzy.getId());
+        assertThat(engine.findDuplicates(subject, 1)).hasSize(1);
     }
 
     @Test
-    void different_object_types_are_ignored() throws Exception {
-        UUID differentTypeId = UUID.randomUUID();
-        UUID subjectId = UUID.randomUUID();
-        UUID peerId = UUID.randomUUID();
-        JsonNode props = mapper.readTree("{\"email\":\"a@b.com\"}");
-
-        OntologyObjectEntity peer = OntologyObjectEntity.builder()
-                .id(peerId)
-                .objectTypeId(differentTypeId) // different type
-                .properties("{\"email\":\"a@b.com\"}")
-                .createdAt(Instant.now())
-                .build();
-        when(repo.findAll()).thenReturn(List.of(peer));
-
-        OntologyObject subject = OntologyObject.builder()
-                .id(subjectId)
-                .objectTypeId(customerTypeId)
-                .objectTypeName("Customer")
-                .properties(props)
-                .build();
-
-        List<EntityResolutionEngine.Candidate> candidates = engine.findDuplicates(subject, 10);
-
-        assertThat(candidates).isEmpty();
+    void objects_that_match_share_a_blocking_key() {
+        var mapper = new ObjectMapper();
+        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"Acme Corporation\"}")))
+                .containsAnyElementsOf(BlockingKeys.of(mapper.readTree("{\"name\":\"Akme Corp\"}")));
+        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"Žluťoučký kůň\",\"phone\":\"+41 79 1\"}"))).hasSize(2);
+        assertThat(BlockingKeys.of(mapper.readTree("{\"name\":\"東京\"}"))).containsExactly("name:東京");
     }
 
     @Test
-    void candidates_are_sorted_by_confidence_desc() throws Exception {
-        UUID subjectId = UUID.randomUUID();
-        UUID exactPeerId = UUID.randomUUID();
-        UUID fuzzyPeerId = UUID.randomUUID();
-        JsonNode subjectProps = mapper.readTree(
-                "{\"name\":\"Acme Corporation\",\"email\":\"info@acme.com\"}");
-
-        OntologyObjectEntity exactPeer = OntologyObjectEntity.builder()
-                .id(exactPeerId).objectTypeId(customerTypeId)
-                .properties("{\"name\":\"Different Name Inc\",\"email\":\"info@acme.com\"}")
-                .createdAt(Instant.now()).build();
-        OntologyObjectEntity fuzzyPeer = OntologyObjectEntity.builder()
-                .id(fuzzyPeerId).objectTypeId(customerTypeId)
-                .properties("{\"name\":\"Acme Corp\",\"email\":\"other@x.com\"}")
-                .createdAt(Instant.now()).build();
-        when(repo.findAll()).thenReturn(List.of(fuzzyPeer, exactPeer));
-
-        OntologyObject subject = OntologyObject.builder()
-                .id(subjectId).objectTypeId(customerTypeId).objectTypeName("Customer")
-                .properties(subjectProps).build();
-
-        List<EntityResolutionEngine.Candidate> candidates = engine.findDuplicates(subject, 10);
-
-        assertThat(candidates).hasSizeGreaterThanOrEqualTo(2);
-        assertThat(candidates.get(0).matchType()).isEqualTo("EXACT");
-        assertThat(candidates.get(0).confidence()).isGreaterThan(candidates.get(1).confidence());
-    }
-
-    @Test
-    void levenshtein_similarity_returns_expected_values() {
-        assertThat(EntityResolutionEngine.normalizedLevenshtein("abc", "abc"))
-                .isCloseTo(1.0, within(0.001));
-        assertThat(EntityResolutionEngine.normalizedLevenshtein("abc", "abd"))
-                .isCloseTo(0.666, within(0.01));
-        assertThat(EntityResolutionEngine.normalizedLevenshtein("abc", "xyz"))
-                .isCloseTo(0.0, within(0.001));
-        assertThat(EntityResolutionEngine.normalizedLevenshtein("", ""))
-                .isEqualTo(1.0);
+    void jaro_winkler_reference_values() {
+        assertThat(EntityResolutionEngine.jaroWinkler("martha", "marhta")).isCloseTo(0.961, within(0.001));
+        assertThat(EntityResolutionEngine.jaroWinkler("dixon", "dicksonx")).isCloseTo(0.813, within(0.001));
+        assertThat(EntityResolutionEngine.jaroWinkler("abc", "xyz")).isZero();
+        assertThat(EntityResolutionEngine.jaroWinkler("", "")).isEqualTo(1.0);
     }
 }

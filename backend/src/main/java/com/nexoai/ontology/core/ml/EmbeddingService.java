@@ -144,7 +144,7 @@ public class EmbeddingService {
     }
 
     /** The text of an object that is embedded: its string and number properties. */
-    static String objectText(JsonNode properties) {
+    public static String objectText(JsonNode properties) {
         if (properties == null) return "";
         StringBuilder sb = new StringBuilder();
         properties.properties().forEach(entry -> {

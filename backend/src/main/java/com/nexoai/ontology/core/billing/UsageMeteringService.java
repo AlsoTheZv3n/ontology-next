@@ -1,10 +1,10 @@
 package com.nexoai.ontology.core.billing;
 
+import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.util.HashMap;
@@ -18,23 +18,12 @@ public class UsageMeteringService {
 
     private final JdbcTemplate jdbcTemplate;
 
-    @Async
-    public void recordEvent(UUID tenantId, String eventType, UUID resourceId) {
-        try {
-            jdbcTemplate.update(
-                    "INSERT INTO usage_events (tenant_id, event_type, resource_id) VALUES (?::uuid, ?, ?::uuid)",
-                    tenantId.toString(), eventType, resourceId != null ? resourceId.toString() : null);
-        } catch (Exception e) {
-            log.error("Failed to record usage event for tenant {}: {}", tenantId, e.getMessage());
-        }
-    }
-
     public Map<String, Object> getUsageSummary(UUID tenantId) {
         Map<String, Object> summary = new HashMap<>();
 
         var rows = jdbcTemplate.queryForList(
                 """
-                SELECT event_type, COUNT(*) as cnt
+                SELECT event_type, SUM(quantity) AS cnt
                 FROM usage_events
                 WHERE tenant_id = ?::uuid
                   AND created_at >= date_trunc('month', NOW())
@@ -60,7 +49,7 @@ public class UsageMeteringService {
 
         long currentCount = jdbcTemplate.queryForObject(
                 """
-                SELECT COUNT(*) FROM usage_events
+                SELECT COALESCE(SUM(quantity), 0) FROM usage_events
                 WHERE tenant_id = ?::uuid
                   AND event_type = ?
                   AND created_at >= date_trunc('month', NOW())
@@ -75,7 +64,7 @@ public class UsageMeteringService {
         };
 
         if (maxAllowed != null && currentCount >= maxAllowed) {
-            throw new OntologyException("Usage limit exceeded for " + limitType
+            throw new OntologyException(ErrorCode.LIMIT_EXCEEDED, "Usage limit exceeded for " + limitType
                     + ". Current: " + currentCount + ", Max: " + maxAllowed);
         }
     }

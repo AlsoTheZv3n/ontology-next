@@ -5,16 +5,13 @@ import com.nexoai.ontology.core.security.BearerTokenFilter;
 import com.nexoai.ontology.core.security.Permission;
 import com.nexoai.ontology.core.security.SecurityProperties;
 import jakarta.servlet.DispatcherType;
-import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.slf4j.MDC;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
-import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -28,12 +25,8 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
  * Who may reach which area. What a user may do inside the API is decided by {@code @PreAuthorize}
@@ -48,7 +41,7 @@ public class SecurityConfig {
 
     private final BearerTokenFilter bearerTokenFilter;
     private final SecurityProperties properties;
-    private final ObjectMapper mapper;
+    private final ProblemWriter problems;
     private final Environment environment;
 
     @Bean
@@ -74,23 +67,11 @@ public class SecurityConfig {
             })
             .exceptionHandling(errors -> errors
                 .authenticationEntryPoint((request, response, e) ->
-                        writeProblem(response, ErrorCode.UNAUTHENTICATED, "Authentication required"))
+                        problems.write(response, ErrorCode.UNAUTHENTICATED, "Authentication required"))
                 .accessDeniedHandler((request, response, e) ->
-                        writeProblem(response, ErrorCode.FORBIDDEN, "You do not have permission to do this")))
+                        problems.write(response, ErrorCode.FORBIDDEN, "You do not have permission to do this")))
             .addFilterBefore(bearerTokenFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
-    }
-
-    private void writeProblem(HttpServletResponse response, ErrorCode code, String detail) throws IOException {
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("status", code.status());
-        body.put("detail", detail);
-        body.put("code", code.name());
-        body.put("requestId", MDC.get("requestId"));
-        response.setStatus(code.status());
-        response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-        response.setCharacterEncoding("UTF-8");
-        response.getWriter().write(mapper.writeValueAsString(body));
     }
 
     /** The filter belongs to the security chain only, not to the servlet container as well. */

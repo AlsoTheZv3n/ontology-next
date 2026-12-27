@@ -2,6 +2,7 @@ package com.nexoai.ontology.core.quality;
 
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,6 +19,7 @@ public class DataQualityService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final SchemaCatalog schema;
 
     public List<String> validateObject(UUID objectTypeId, Map<String, Object> properties) {
         List<String> errors = new ArrayList<>();
@@ -84,6 +86,7 @@ public class DataQualityService {
 
     @SuppressWarnings("unchecked")
     public Map<String, Object> runQualityReport(UUID tenantId, UUID objectTypeId) {
+        schema.type(objectTypeId);
         List<Map<String, Object>> objects = jdbcTemplate.queryForList(
                 """
                 SELECT * FROM ontology_objects
@@ -159,6 +162,7 @@ public class DataQualityService {
     }
 
     public List<Map<String, Object>> getRules(UUID objectTypeId) {
+        schema.type(objectTypeId);
         return jdbcTemplate.queryForList(
                 "SELECT * FROM validation_rules WHERE object_type_id = ?::uuid ORDER BY created_at",
                 objectTypeId.toString());
@@ -166,6 +170,7 @@ public class DataQualityService {
 
     public Map<String, Object> addRule(UUID objectTypeId, String propertyName, String ruleType,
                                         String ruleConfig, String errorMessage) {
+        schema.type(objectTypeId);
         UUID ruleId = UUID.randomUUID();
         jdbcTemplate.update(
                 """

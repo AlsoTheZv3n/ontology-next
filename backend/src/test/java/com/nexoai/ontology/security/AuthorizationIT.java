@@ -15,7 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AuthorizationIT extends IntegrationTest {
 
-    private static final Map<String, Object> OBJECT_TYPE = Map.of("apiName", "Customer", "displayName", "Customer");
+    private static final Map<String, Object> OBJECT_TYPE = Map.of("apiName", "Customer", "displayName", "Customer",
+            "properties", List.of(Map.of("apiName", "name", "displayName", "Name", "dataType", "STRING")));
 
     @Test
     void tenant_owners_cannot_reach_the_platform_area() {
@@ -69,7 +70,7 @@ class AuthorizationIT extends IntegrationTest {
         Api viewer = newUser(t, Role.VIEWER), member = newUser(t, Role.MEMBER), admin = newUser(t, Role.ADMIN);
         Map<String, Object> object = Map.of("objectType", "Customer", "properties", Map.of("name", "Acme"));
         String create = "mutation($objectType: String!, $properties: JSON!) { createObject(objectType: $objectType, properties: $properties) { id } }";
-        String delete = "mutation($id: ID!) { deleteObject(objectType: \"Customer\", objectId: $id) }";
+        String delete = "mutation($id: ID!) { deleteObject(objectId: $id) }";
 
         viewer.post("/api/v1/ontology/object-types", OBJECT_TYPE).expect(403);
         member.post("/api/v1/ontology/object-types", OBJECT_TYPE).expect(403);
@@ -162,9 +163,9 @@ class AuthorizationIT extends IntegrationTest {
         t.api().post("/api/v1/ontology/object-types", OBJECT_TYPE).expect(201);
         t.api().graphql("""
                 mutation { registerActionType(input: {apiName: "rename", displayName: "Rename",
-                    targetObjectType: "Customer"}) { id } }""", Map.of()).data("registerActionType");
-        t.api().graphql("mutation { executeAction(actionType: \"rename\", params: {name: \"x\"}) { success } }",
-                Map.of()).data("executeAction");
+                    targetObjectType: "Customer", operation: CREATE}) { id } }""", Map.of()).data("registerActionType");
+        assertThat(t.api().graphql("mutation { executeAction(actionType: \"rename\", params: {name: \"x\"}) { success } }",
+                Map.of()).data("executeAction").path("success").asBoolean()).isTrue();
         JsonNode log = t.api().graphql("{ getActionLog { performedBy } }", Map.of()).data("getActionLog");
         assertThat(log.get(0).path("performedBy").asString()).isEqualTo(t.email());
     }

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 
@@ -50,7 +51,19 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Object> handleIntegrity(DataIntegrityViolationException ex) {
         log.warn("Integrity violation: {}", ex.getMostSpecificCause().getMessage());
-        return problem(ErrorCode.CONFLICT, "The change conflicts with existing data", List.of());
+        ErrorCode code = codeOf(ex);
+        return problem(code, messageOf(code), List.of());
+    }
+
+    /** A missing or malformed value is the caller's mistake; everything else collides with other data. */
+    public static ErrorCode codeOf(DataIntegrityViolationException ex) {
+        String state = ex.getMostSpecificCause() instanceof SQLException sql ? sql.getSQLState() : null;
+        boolean invalid = state != null && (state.startsWith("22") || state.equals("23502") || state.equals("23514"));
+        return invalid ? ErrorCode.VALIDATION_FAILED : ErrorCode.CONFLICT;
+    }
+
+    public static String messageOf(ErrorCode code) {
+        return code == ErrorCode.CONFLICT ? "The change conflicts with existing data" : "A value is missing or not allowed";
     }
 
     @ExceptionHandler(Exception.class)

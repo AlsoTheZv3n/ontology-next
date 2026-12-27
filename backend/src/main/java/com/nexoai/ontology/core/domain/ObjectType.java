@@ -20,6 +20,8 @@ public class ObjectType {
     private String icon;
     private String color;
     @Builder.Default
+    private UnknownProperties unknownProperties = UnknownProperties.REJECT;
+    @Builder.Default
     private boolean isActive = true;
     @Builder.Default
     private List<PropertyType> properties = new ArrayList<>();

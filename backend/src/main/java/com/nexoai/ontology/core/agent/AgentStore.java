@@ -1,0 +1,85 @@
+package com.nexoai.ontology.core.agent;
+
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.llm.LlmMessage;
+import com.nexoai.ontology.core.tenant.TenantContext;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+
+/** Sessions, their messages and the audit log of the agent. */
+@Repository
+@RequiredArgsConstructor
+public class AgentStore {
+
+    public record Session(UUID sessionId, Instant createdAt) {}
+
+    public record AuditEntry(UUID sessionId, String performedBy, String userMessage, String agentResponse, JsonNode toolCalls,
+                             String model, Integer inputTokens, Integer outputTokens, Instant performedAt) {}
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+
+    Session create() {
+        return jdbc.queryForObject("INSERT INTO agent_sessions (created_by) VALUES (?) RETURNING id, created_at",
+                (rs, i) -> new Session(rs.getObject(1, UUID.class), rs.getObject(2, OffsetDateTime.class).toInstant()),
+                TenantContext.getCurrentUser());
+    }
+
+    /** Sessions are private: another user's session does not exist for the caller. */
+    void requireOwn(UUID sessionId) {
+        Integer own = jdbc.queryForObject("SELECT count(*) FROM agent_sessions WHERE id = ? AND created_by = ?",
+                Integer.class, sessionId, TenantContext.getCurrentUser());
+        if (own == null || own == 0) throw OntologyException.notFound("Session", sessionId);
+    }
+
+    /** The latest messages, starting with one from the user, as providers demand. */
+    List<LlmMessage> history(UUID sessionId, int limit) {
+        List<LlmMessage> messages = new ArrayList<>(jdbc.query("""
+                SELECT role, content, tool_calls, tool_call_id, tool_name FROM agent_messages
+                 WHERE session_id = ? ORDER BY id DESC LIMIT ?
+                """, (rs, i) -> new LlmMessage(LlmMessage.Role.valueOf(rs.getString("role")), rs.getString("content"),
+                mapper.readValue(rs.getString("tool_calls"), new TypeReference<>() {}), rs.getString("tool_call_id"),
+                rs.getString("tool_name")), sessionId, limit));
+        Collections.reverse(messages);
+        while (!messages.isEmpty() && messages.getFirst().role() != LlmMessage.Role.USER) messages.removeFirst();
+        return messages;
+    }
+
+    /** Stores a completed turn: its messages, the audit entry and the usage. */
+    @Transactional
+    void saveTurn(UUID sessionId, List<LlmMessage> messages, String question, String answer, Object toolCalls,
+                  String model, int inputTokens, int outputTokens) {
+        jdbc.batchUpdate("""
+                INSERT INTO agent_messages (session_id, role, content, tool_calls, tool_call_id, tool_name)
+                VALUES (?, ?, ?, ?::jsonb, ?, ?)
+                """, messages.stream().map(m -> new Object[]{sessionId, m.role().name(), m.content(),
+                mapper.writeValueAsString(m.toolCalls()), m.toolCallId(), m.toolName()}).toList());
+        jdbc.update("UPDATE agent_sessions SET last_active_at = now() WHERE id = ?", sessionId);
+        jdbc.update("""
+                INSERT INTO agent_audit_log (session_id, performed_by, user_message, agent_response, tool_calls, model,
+                                             input_tokens, output_tokens) VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?)
+                """, sessionId, TenantContext.getCurrentUser(), question, answer, mapper.writeValueAsString(toolCalls),
+                model, inputTokens, outputTokens);
+        jdbc.update("INSERT INTO usage_events (event_type, resource_id) VALUES ('AGENT_CALL', ?)", sessionId);
+    }
+
+    List<AuditEntry> audit(int limit) {
+        return jdbc.query("SELECT * FROM agent_audit_log ORDER BY performed_at DESC LIMIT ?", (rs, i) -> new AuditEntry(
+                rs.getObject("session_id", UUID.class), rs.getString("performed_by"), rs.getString("user_message"),
+                rs.getString("agent_response"), mapper.readTree(rs.getString("tool_calls")), rs.getString("model"),
+                rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class),
+                rs.getObject("performed_at", OffsetDateTime.class).toInstant()), limit);
+    }
+}

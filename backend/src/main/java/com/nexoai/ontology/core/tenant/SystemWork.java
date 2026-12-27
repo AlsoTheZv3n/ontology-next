@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -19,6 +20,9 @@ import java.util.UUID;
 public class SystemWork {
 
     public record Item(UUID tenantId, UUID id) {}
+
+    /** A claimed job; the caller has to finish it before the lease ends. */
+    public record Job(UUID id, UUID tenantId, String type, String payload, int attempts) {}
 
     private final JdbcTemplate jdbc;
 
@@ -40,6 +44,18 @@ public class SystemWork {
 
     public List<Item> dueWorkflowRuns(int limit) {
         return items("SELECT * FROM system_due_workflow_runs(?)", limit);
+    }
+
+    public List<Job> claimJobs(int limit, Duration lease) {
+        return jdbc.query("SELECT * FROM system_claim_jobs(?, ? * interval '1 second')",
+                (rs, i) -> new Job(rs.getObject("id", UUID.class), rs.getObject("tenant_id", UUID.class),
+                        rs.getString("type"), rs.getString("payload"), rs.getInt("attempts")),
+                limit, lease.toSeconds());
+    }
+
+    /** Object types with objects that have no embedding of this model; {@code id} is the type. */
+    public List<Item> staleEmbeddings(String model) {
+        return items("SELECT * FROM system_stale_embeddings(?)", model);
     }
 
     private List<Item> items(String sql, Object... args) {

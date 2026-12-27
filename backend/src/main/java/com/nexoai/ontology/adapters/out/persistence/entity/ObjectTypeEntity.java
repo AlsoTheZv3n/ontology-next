@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.out.persistence.entity;
 
+import com.nexoai.ontology.core.domain.UnknownProperties;
 import org.hibernate.annotations.TenantId;
 import jakarta.persistence.*;
 import lombok.*;
@@ -41,6 +42,11 @@ public class ObjectTypeEntity {
 
     @Column(length = 7)
     private String color;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "unknown_properties", nullable = false, length = 12)
+    @Builder.Default
+    private UnknownProperties unknownProperties = UnknownProperties.REJECT;
 
     @Column(name = "is_active")
     @Builder.Default

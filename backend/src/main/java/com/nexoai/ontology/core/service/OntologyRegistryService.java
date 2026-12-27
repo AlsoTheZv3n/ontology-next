@@ -1,11 +1,13 @@
 package com.nexoai.ontology.core.service;
 
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 import com.nexoai.ontology.core.domain.*;
 import com.nexoai.ontology.core.domain.ports.in.*;
 import com.nexoai.ontology.core.domain.ports.out.*;
 import com.nexoai.ontology.core.exception.*;
+import com.nexoai.ontology.core.object.PlanLimits;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import com.nexoai.ontology.core.versioning.SchemaVersioningService;
 import lombok.RequiredArgsConstructor;
@@ -32,6 +34,7 @@ public class OntologyRegistryService implements
     private final PropertyTypeRepository propertyTypeRepository;
     private final LinkTypeRepository linkTypeRepository;
     private final SchemaVersioningService schemaVersioningService;
+    private final PlanLimits limits;
     private final ObjectMapper objectMapper;
 
     // ── ObjectType Registration ──────────────────────────────────────────
@@ -48,6 +51,7 @@ public class OntologyRegistryService implements
                 .description(command.description())
                 .icon(command.icon())
                 .color(command.color())
+                .unknownProperties(command.unknownProperties() == null ? UnknownProperties.REJECT : command.unknownProperties())
                 .isActive(true)
                 .properties(new ArrayList<>())
                 .build();
@@ -59,7 +63,10 @@ public class OntologyRegistryService implements
             }
         }
 
-        return objectTypeRepository.save(objectType);
+        limits.checkObjectTypes();
+        ObjectType saved = objectTypeRepository.save(objectType);
+        recordVersion(saved, "Created", false);
+        return saved;
     }
 
     // ── ObjectType Update ────────────────────────────────────────────────
@@ -68,34 +75,13 @@ public class OntologyRegistryService implements
     public ObjectType updateObjectType(UUID id, UpdateObjectTypeCommand command) {
         ObjectType objectType = findObjectTypeOrThrow(id);
 
-        // Fix 07: Create a schema version snapshot before applying changes
-        try {
-            ObjectNode schemaSnapshot = objectMapper.createObjectNode();
-            schemaSnapshot.put("apiName", objectType.getApiName());
-            schemaSnapshot.put("displayName", objectType.getDisplayName());
-            schemaSnapshot.put("description", objectType.getDescription() != null ? objectType.getDescription() : "");
-            schemaSnapshot.set("properties", objectMapper.valueToTree(
-                    objectType.getProperties().stream().map(p -> {
-                        ObjectNode pn = objectMapper.createObjectNode();
-                        pn.put("apiName", p.getApiName());
-                        pn.put("dataType", p.getDataType().name());
-                        pn.put("isRequired", p.isRequired());
-                        return pn;
-                    }).toList()));
-
-            String changeSummary = "Updated: displayName=%s, description=%s".formatted(
-                    command.displayName(), command.description());
-            schemaVersioningService.createVersion(id, schemaSnapshot, changeSummary, false,
-                    TenantContext.getCurrentUser());
-        } catch (Exception e) {
-            log.warn("Could not create schema version for ObjectType {}: {}", id, e.getMessage());
-        }
-
         objectType.setDisplayName(command.displayName());
         objectType.setDescription(command.description());
         objectType.setIcon(command.icon());
         objectType.setColor(command.color());
-        return objectTypeRepository.save(objectType);
+        ObjectType saved = objectTypeRepository.save(objectType);
+        recordVersion(saved, "Changed name, description or appearance", false);
+        return saved;
     }
 
     @Override
@@ -126,13 +112,36 @@ public class OntologyRegistryService implements
         ObjectType objectType = findObjectTypeOrThrow(objectTypeId);
         PropertyType property = mapPropertyCommand(command);
         objectType.addProperty(property);
-        return propertyTypeRepository.save(property, objectTypeId);
+        PropertyType saved = propertyTypeRepository.save(property, objectTypeId);
+        recordVersion(objectType, "Added property " + property.getApiName(), property.isRequired());
+        return saved;
     }
 
     @Override
     public void removeProperty(UUID objectTypeId, UUID propertyId) {
-        findObjectTypeOrThrow(objectTypeId);
+        ObjectType objectType = findObjectTypeOrThrow(objectTypeId);
+        PropertyType property = objectType.getProperties().stream().filter(p -> propertyId.equals(p.getId())).findFirst()
+                .orElseThrow(() -> OntologyException.notFound("Property", propertyId));
         propertyTypeRepository.deleteById(propertyId);
+        objectType.getProperties().remove(property);
+        recordVersion(objectType, "Removed property " + property.getApiName(), true);
+    }
+
+    /** Objects refer to the version of the schema they were written with. */
+    private void recordVersion(ObjectType type, String summary, boolean breaking) {
+        ObjectNode snapshot = objectMapper.createObjectNode();
+        snapshot.put("apiName", type.getApiName());
+        snapshot.put("displayName", type.getDisplayName());
+        snapshot.put("description", type.getDescription());
+        ArrayNode properties = snapshot.putArray("properties");
+        for (PropertyType p : type.getProperties()) {
+            ObjectNode node = properties.addObject();
+            node.put("apiName", p.getApiName());
+            node.put("dataType", p.getDataType().name());
+            node.put("isRequired", p.isRequired());
+            node.put("isPrimaryKey", p.isPrimaryKey());
+        }
+        schemaVersioningService.createVersion(type.getId(), snapshot, summary, breaking, TenantContext.getCurrentUser());
     }
 
     // ── LinkType Management ──────────────────────────────────────────────
@@ -176,6 +185,11 @@ public class OntologyRegistryService implements
     }
 
     private PropertyType mapPropertyCommand(RegisterObjectTypeUseCase.PropertyTypeCommand cmd) {
+        boolean hasValues = cmd.enumValues() != null && !cmd.enumValues().isEmpty();
+        if (hasValues != (cmd.dataType() == PropertyDataType.ENUM)) {
+            throw new OntologyException(ErrorCode.VALIDATION_FAILED, "Property '" + cmd.apiName()
+                    + (hasValues ? "' lists values but is not an ENUM" : "' needs the list of its values"));
+        }
         return PropertyType.builder()
                 .apiName(cmd.apiName())
                 .displayName(cmd.displayName())
@@ -185,6 +199,7 @@ public class OntologyRegistryService implements
                 .isIndexed(cmd.isIndexed())
                 .defaultValue(cmd.defaultValue())
                 .description(cmd.description())
+                .enumValues(hasValues ? cmd.enumValues() : null)
                 .build();
     }
 }

@@ -2,6 +2,7 @@ package com.nexoai.ontology.core.domain.ports.in;
 
 import com.nexoai.ontology.core.domain.ObjectType;
 import com.nexoai.ontology.core.domain.PropertyDataType;
+import com.nexoai.ontology.core.domain.UnknownProperties;
 
 import java.util.List;
 
@@ -15,6 +16,7 @@ public interface RegisterObjectTypeUseCase {
             String description,
             String icon,
             String color,
+            UnknownProperties unknownProperties,
             List<PropertyTypeCommand> properties
     ) {}
 
@@ -26,6 +28,7 @@ public interface RegisterObjectTypeUseCase {
             boolean isRequired,
             boolean isIndexed,
             String defaultValue,
-            String description
+            String description,
+            List<String> enumValues
     ) {}
 }

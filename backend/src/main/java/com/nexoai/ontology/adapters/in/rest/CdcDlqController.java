@@ -63,13 +63,6 @@ public class CdcDlqController {
     @PostMapping("/{id}/replay")
     @PreAuthorize("hasAuthority('connectors:manage')")
     public ResponseEntity<?> replay(@PathVariable UUID id) {
-        CdcEventConsumer consumer = consumerProvider.getIfAvailable();
-        if (consumer == null) {
-            return ResponseEntity.status(503).body(Map.of(
-                    "error", "cdc_disabled",
-                    "message", "CdcEventConsumer is not active (nexo.cdc.enabled=false)"));
-        }
-
         Map<String, Object> row;
         try {
             row = jdbc.queryForMap(
@@ -77,6 +70,13 @@ public class CdcDlqController {
                     id.toString());
         } catch (Exception e) {
             return ResponseEntity.status(404).body(Map.of("error", "not_found"));
+        }
+
+        CdcEventConsumer consumer = consumerProvider.getIfAvailable();
+        if (consumer == null) {
+            return ResponseEntity.status(503).body(Map.of(
+                    "error", "cdc_disabled",
+                    "message", "CdcEventConsumer is not active (nexo.cdc.enabled=false)"));
         }
 
         try {

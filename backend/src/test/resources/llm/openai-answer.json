@@ -1,0 +1,1 @@
+{"id":"chatcmpl-2","object":"chat.completion","created":1700000001,"model":"model-1","choices":[{"index":0,"message":{"role":"assistant","content":"There are 42 customers and 7 orders."},"finish_reason":"stop"}],"usage":{"prompt_tokens":120,"completion_tokens":12,"total_tokens":132}}

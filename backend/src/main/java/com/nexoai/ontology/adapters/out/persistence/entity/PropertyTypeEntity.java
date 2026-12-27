@@ -1,5 +1,8 @@
 package com.nexoai.ontology.adapters.out.persistence.entity;
 
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
+import java.util.List;
 import org.hibernate.annotations.TenantId;
 import jakarta.persistence.*;
 import lombok.*;
@@ -54,6 +57,10 @@ public class PropertyTypeEntity {
     private String defaultValue;
 
     private String description;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "enum_values", columnDefinition = "jsonb")
+    private List<String> enumValues;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

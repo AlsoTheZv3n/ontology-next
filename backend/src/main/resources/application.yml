@@ -8,11 +8,17 @@ spring:
     username: ${DB_USERNAME:nexo_app}
     password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      data-source-properties:
+        # Batches of inserts travel as one statement
+        reWriteBatchedInserts: true
 
   jackson:
     deserialization:
       # Optional boolean and number fields may be left out of a request
       fail-on-null-for-primitives: false
+      # Amounts must not pass through binary floating point
+      use-big-decimal-for-floats: true
 
   jpa:
     hibernate:
@@ -80,22 +86,36 @@ nexo:
     key.legacy: ${NEXO_ENCRYPTION_KEY_LEGACY:}
   n8n:
     callback-base-url: ${N8N_CALLBACK_URL:http://localhost:8081}
+  outbound:
+    # Comma-separated hosts in private networks that connectors and webhooks may contact
+    allowed-private-hosts: ${OUTBOUND_ALLOWED_PRIVATE_HOSTS:}
+  jobs:
+    concurrency: ${JOBS_CONCURRENCY:4}
+    poll-interval: 500ms
   cdc:
     enabled: ${CDC_ENABLED:false}
   ml:
     model-path: ${NEXO_ML_MODEL_PATH:}
-    fail-fast: ${NEXO_ML_FAIL_FAST:false}
+    fail-fast: ${NEXO_ML_FAIL_FAST:true}
     # Fetch the model once at startup when no model-path is set (pinned revision, checksum verified)
     auto-download: ${NEXO_ML_AUTO_DOWNLOAD:false}
   llm:
+    # none, anthropic, openai (also vLLM and other compatible servers) or ollama
     provider: ${NEXO_LLM_PROVIDER:none}
     max-tokens: ${NEXO_LLM_MAX_TOKENS:4096}
+    timeout: ${NEXO_LLM_TIMEOUT:120s}
+    # The model has to be set for the chosen provider; it is checked at startup
     anthropic:
+      base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
       api-key: ${ANTHROPIC_API_KEY:}
-      model: ${ANTHROPIC_MODEL:claude-sonnet-4-5-20251001}
+      model: ${ANTHROPIC_MODEL:}
     openai:
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
       api-key: ${OPENAI_API_KEY:}
-      model: ${OPENAI_MODEL:gpt-4o}
+      model: ${OPENAI_MODEL:}
+      # true for a server under your own control
+      local: ${OPENAI_LOCAL:false}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-      model: ${OLLAMA_MODEL:qwen2.5:7b}
+      model: ${OLLAMA_MODEL:}
+      local: true

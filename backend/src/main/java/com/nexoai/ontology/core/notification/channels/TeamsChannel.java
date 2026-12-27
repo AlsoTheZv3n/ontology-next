@@ -1,34 +1,24 @@
 package com.nexoai.ontology.core.notification.channels;
 
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.net.OutboundHttp;
+import lombok.RequiredArgsConstructor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.notification.NotificationChannel;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Map;
 
-/**
- * Posts an Office 365 connector-compatible MessageCard to a Teams Incoming Webhook.
- * Same pattern as SlackChannel: HttpClient is injectable so tests can redirect
- * traffic at a local server without mocking the whole network stack.
- */
+/** Posts to an incoming webhook of Microsoft Teams. Config: {@code webhookUrl}. */
 @Component
-@Slf4j
+@RequiredArgsConstructor
 public class TeamsChannel implements NotificationChannel {
 
     private final ObjectMapper mapper;
-    private final HttpClient httpClient;
+    private final OutboundHttp http;
 
-    public TeamsChannel(ObjectMapper mapper, HttpClient httpClient) {
-        this.mapper = mapper;
-        this.httpClient = httpClient;
-    }
 
     @Override public String name() { return "TEAMS"; }
 
@@ -46,16 +36,9 @@ public class TeamsChannel implements NotificationChannel {
                 "text", req.body() == null ? "" : req.body()
         );
         try {
-            HttpRequest r = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(r, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300) return DeliveryResult.ok();
-            return DeliveryResult.fail("HTTP " + resp.statusCode());
-        } catch (Exception e) {
-            log.warn("Teams delivery failed: {}", e.getMessage());
+            OutboundHttp.Response response = http.postJson(url, Map.of(), mapper.writeValueAsString(payload), Duration.ofSeconds(10));
+            return response.ok() ? DeliveryResult.ok() : DeliveryResult.fail("HTTP " + response.status());
+        } catch (OntologyException e) {
             return DeliveryResult.fail(e.getMessage());
         }
     }

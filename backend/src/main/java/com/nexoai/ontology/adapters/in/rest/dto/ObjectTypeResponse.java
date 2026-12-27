@@ -15,6 +15,7 @@ public record ObjectTypeResponse(
         String icon,
         String color,
         boolean isActive,
+        String unknownProperties,
         List<PropertyTypeResponse> properties,
         Instant createdAt,
         Instant updatedAt
@@ -28,6 +29,7 @@ public record ObjectTypeResponse(
                 domain.getIcon(),
                 domain.getColor(),
                 domain.isActive(),
+                domain.getUnknownProperties().name(),
                 domain.getProperties() != null
                         ? domain.getProperties().stream().map(PropertyTypeResponse::from).toList()
                         : List.of(),
@@ -46,6 +48,7 @@ public record ObjectTypeResponse(
             boolean isIndexed,
             String defaultValue,
             String description,
+            List<String> enumValues,
             Instant createdAt
     ) {
         public static PropertyTypeResponse from(PropertyType p) {
@@ -59,6 +62,7 @@ public record ObjectTypeResponse(
                     p.isIndexed(),
                     p.getDefaultValue(),
                     p.getDescription(),
+                    p.getEnumValues(),
                     p.getCreatedAt()
             );
         }

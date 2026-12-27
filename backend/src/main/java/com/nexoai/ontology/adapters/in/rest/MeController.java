@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -58,17 +59,21 @@ public class MeController {
     }
 
     @GetMapping("/erase/dry-run")
-    public GdprErasureService.EraseReport dryRun() {
-        return erasureService.dryRun(CurrentUser.requirePerson().name());
+    public GdprErasureService.Report dryRun() {
+        return erasureService.preview(own(CurrentUser.requirePerson()));
     }
 
-    /** The phrase prevents erasure by a stray click or a pasted command. */
+    /** Erases the caller's personal data and account. The phrase prevents doing it by a stray click. */
     @PostMapping("/erase")
-    public GdprErasureService.EraseReport eraseMe(@RequestBody(required = false) EraseRequest body) {
+    public GdprErasureService.Report eraseMe(@RequestBody(required = false) EraseRequest body) {
         if (body == null || !REQUIRED_CONFIRMATION.equals(body.confirm())) {
             throw new OntologyException("Confirm with {\"confirm\": \"" + REQUIRED_CONFIRMATION + "\"}");
         }
-        String email = CurrentUser.requirePerson().name();
-        return erasureService.eraseByEmail(email, email, "self-service");
+        CurrentUser me = CurrentUser.requirePerson();
+        return erasureService.eraseSelf(me.id(), me.name());
+    }
+
+    private static GdprErasureService.Request own(CurrentUser me) {
+        return new GdprErasureService.Request(List.of(me.name()), GdprErasureService.Mode.EXACT, null);
     }
 }
