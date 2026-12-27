@@ -18,6 +18,7 @@
     <description>Multi-tenant ontology engine</description>
 
     <properties>
+        <coverage.required>false</coverage.required>
         <java.version>21</java.version>
         <pgvector.version>0.1.6</pgvector.version>
         <djl.version>0.41.0</djl.version>
@@ -221,6 +222,61 @@
                             <goal>integration-test</goal>
                             <goal>verify</goal>
                         </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!-- target/site/jacoco after "mvn verify"; unit and integration tests together -->
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.14</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>coverage-report</id>
+                        <phase>post-integration-test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>coverage-check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <!-- Only CI insists on it, so that a few tests can be run alone -->
+                            <haltOnFailure>${coverage.required}</haltOnFailure>
+                            <rules>
+                                <rule>
+                                    <element>PACKAGE</element>
+                                    <includes>
+                                        <include>com.nexoai.ontology.core.action</include>
+                                        <include>com.nexoai.ontology.core.agent</include>
+                                        <include>com.nexoai.ontology.core.connector</include>
+                                        <include>com.nexoai.ontology.core.connector.*</include>
+                                        <include>com.nexoai.ontology.core.identity</include>
+                                        <include>com.nexoai.ontology.core.object</include>
+                                        <include>com.nexoai.ontology.core.observation</include>
+                                        <include>com.nexoai.ontology.core.schema</include>
+                                        <include>com.nexoai.ontology.core.security</include>
+                                        <include>com.nexoai.ontology.core.tenant</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.70</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
                     </execution>
                 </executions>
             </plugin>

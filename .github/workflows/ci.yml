@@ -30,7 +30,7 @@ jobs:
 
       - name: Unit and integration tests
         working-directory: backend
-        run: mvn -B -ntp verify
+        run: mvn -B -ntp verify -Dcoverage.required=true
 
       - name: Upload test reports
         if: always()
@@ -40,6 +40,7 @@ jobs:
           path: |
             backend/target/surefire-reports
             backend/target/failsafe-reports
+            backend/target/site/jacoco
           if-no-files-found: ignore
 
   frontend:
@@ -58,34 +59,54 @@ jobs:
       - name: Lint
         working-directory: frontend
         run: npm run lint -- --max-warnings 0
+      - name: Test
+        working-directory: frontend
+        run: npm test
       - name: Type-check + build
         working-directory: frontend
         run: npm run build
+      - name: Size of the first page
+        working-directory: frontend
+        run: npm run size
 
   sdk-typescript:
-    name: SDK — TypeScript
+    name: SDK (TypeScript)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: '22' }
-      - name: Install
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: sdks/typescript/package-lock.json
+      - name: Install and build
         working-directory: sdks/typescript
-        run: npm install
+        run: npm ci && npm run build
       - name: Test
         working-directory: sdks/typescript
         run: npm test
 
-  sdk-python:
-    name: SDK — Python
+  python:
+    name: SDK and ingestion (Python)
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.10', '3.13']
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: '3.12' }
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            sdks/python/pyproject.toml
+            ingest/pyproject.toml
       - name: Install
-        working-directory: sdks/python
-        run: pip install -e ".[dev]"
-      - name: Test
+        run: pip install -e "sdks/python[dev]" -e "ingest[dev]"
+      - name: SDK
         working-directory: sdks/python
         run: pytest
+      - name: Ingestion
+        run: pytest ingest/tests
+      - name: Checks of the agent evaluation
+        run: pytest eval/finance/test_checks.py
