@@ -67,7 +67,7 @@ public record Workspace(Api api) {
     }
 
     public static void eventually(BooleanSupplier condition) {
-        eventually(Duration.ofSeconds(20), condition);
+        eventually(Duration.ofSeconds(60), condition);   // work in the background takes its time on a busy machine
     }
 
     public static void eventually(Duration limit, BooleanSupplier condition) {

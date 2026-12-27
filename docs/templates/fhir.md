@@ -65,5 +65,8 @@ docker compose logs --follow synthea
 ```
 
 starts a HAPI FHIR server and fills it with 1000 patients that [Synthea](https://synthetichealth.github.io/synthea/) makes up. The seed
-is fixed, so everyone gets the same ones. Allow the backend to contact it with `OUTBOUND_ALLOWED_PRIVATE_HOSTS=fhir`, then create a
+is fixed, so everyone gets the same ones, with one year of their history (`SYNTHEA_YEARS`). Allow the backend to contact it with `OUTBOUND_ALLOWED_PRIVATE_HOSTS=fhir`, then create a
 data source with the address `http://fhir:8080/fhir`. `python e2e/run.py --medical` does all of this and checks the result.
+
+On an ordinary developer's computer, loading these 1161 patients with 133,000 resources took three and a half minutes, about 600 per
+second.

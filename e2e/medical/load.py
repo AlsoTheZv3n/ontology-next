@@ -15,7 +15,7 @@ from pathlib import Path
 SERVER = os.environ.get("FHIR_URL", "http://fhir:8080/fhir")
 PATIENTS = int(os.environ.get("SYNTHEA_PATIENTS", "1000"))
 SEED = os.environ.get("SYNTHEA_SEED", "20260101")
-YEARS = os.environ.get("SYNTHEA_YEARS", "2")
+YEARS = os.environ.get("SYNTHEA_YEARS", "1")   # of history before the reference date
 RESOURCES = "Patient,Encounter,Condition,Observation,MedicationRequest,Organization,Practitioner"
 
 

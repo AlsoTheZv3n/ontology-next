@@ -128,8 +128,8 @@ services:
     environment:
       JAVA_TOOL_OPTIONS: -Xmx3g
       hapi.fhir.fhir_version: R4
-      hapi.fhir.default_page_size: "200"
-      hapi.fhir.max_page_size: "500"
+      # Version 8.12 ends a search after 2003 records and this many more, without a word
+      hapi.fhir.max_page_size: "100000"
       hapi.fhir.allow_external_references: "true"
     ports:
       - "127.0.0.1:${FHIR_PORT:-8090}:8080"
@@ -141,6 +141,7 @@ services:
     environment:
       SYNTHEA_PATIENTS: ${SYNTHEA_PATIENTS:-1000}
       SYNTHEA_SEED: ${SYNTHEA_SEED:-20260101}
+      SYNTHEA_YEARS: ${SYNTHEA_YEARS:-1}
     depends_on: [fhir]
 
   debezium:
