@@ -178,6 +178,26 @@ class ObservationIT extends IntegrationTest {
     }
 
     @Test
+    void a_source_goes_on_after_its_object_was_merged_into_another_one() {
+        tenant.api().post("/api/v1/objects/batch", Map.of("source", "finnhub", "items", List.of(
+                Map.of("objectType", "Company", "externalId", "ALP", "properties", Map.of("name", "Zeta Widgets"))))).expect(200);
+        List<Map<String, Object>> delivery = List.of(value("ALP", "price", null, "2024-06-27", 1, "objectSource", "finnhub"), value("ALP", "price", null, "2024-06-28", 2, "objectSource", "finnhub"));
+        assertCounts(send("finnhub", delivery), 2, 0, 0, 0);
+        String alpha = company("Alpha Energy"), other = company("Zeta Widgets");
+        UUID decision = ownerJdbc.queryForObject("INSERT INTO resolution_decisions (tenant_id, object_type_id, candidate_a_id, candidate_b_id, match_type, confidence)"
+                + " SELECT ?, object_type_id, id, ?::uuid, 'FUZZY', 0.9 FROM ontology_objects WHERE id = ?::uuid RETURNING id", UUID.class, tenant.id(), other, alpha);
+        tenant.api().post("/api/v1/resolution/" + decision + "/approve?winner=" + alpha, null).expect(200);
+
+        assertCounts(send("finnhub", delivery), 0, 0, 2, 0);
+        assertCounts(send("finnhub", List.of(value("ALP", "price", null, "2024-06-28", 2.5, "objectSource", "finnhub"), value("ALP", "price", null, "2024-07-01", 3, "objectSource", "finnhub"))), 1, 1, 0, 0);
+        assertThat(list(read(alpha, "metric=price"), "value")).containsExactly("1", "2.5", "3");
+
+        tenant.api().post("/api/v1/resolution/" + decision + "/undo", null).expect(200);
+        assertThat(read(alpha, "metric=price")).isEmpty();
+        assertThat(list(read(other, "metric=price"), "value")).containsExactly("1", "2.5", "3");
+    }
+
+    @Test
     void permissions_and_other_tenants() {
         String alpha = company("Alpha Energy");
         send("edgar", List.of(value("c1", "price", null, "2024-06-28", 10)));

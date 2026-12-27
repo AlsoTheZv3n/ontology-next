@@ -58,6 +58,7 @@ public class ResolutionService {
     private final JobQueue jobs;
     private final AuditEventService audit;
     private final NotificationService notifications;
+    private final RelatedObjects related;
 
     /** Nobody reviews more by hand. Later scans add pairs when others are decided. */
     private static final int MAX_PENDING = 1_000;
@@ -144,6 +145,7 @@ public class ResolutionService {
         UUID loser = winner.equals(row.a()) ? row.b() : row.a();
         ObjectNode moved = writer.merge(winner, loser, SOURCE);
         settle(id, "APPROVED", winner, moved);
+        related.merged(winner);
         audit.record("DATA", "OBJECTS_MERGED", "object", winner, Map.of("merged", loser, "decision", id));
         return new Decision(id, "APPROVED", winner);
     }

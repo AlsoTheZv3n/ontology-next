@@ -62,6 +62,8 @@ public class ObservationStore {
     /** A value as it is or will be stored. {@code id} is null for a new one. */
     private static final class Version {
         UUID id;
+        /** The object it was stored for; a merge gave it to another one. */
+        UUID origin;
         Incoming content;
         Instant knownFrom, supersededAt;
         boolean changed;
@@ -116,6 +118,7 @@ public class ObservationStore {
             return false;
         }
         Version added = new Version();
+        added.origin = versions.isEmpty() ? value.objectId() : versions.getFirst().origin;
         added.content = value;
         added.knownFrom = knownFrom;
         added.supersededAt = next == null ? null : next.knownFrom;
@@ -126,21 +129,26 @@ public class ObservationStore {
 
     private Map<Period, List<Version>> known(List<Incoming> values, UUID dataSourceId) {
         List<Period> ends = values.stream().map(v -> new Period(v.objectId(), v.metricId(), null, v.end())).distinct().toList();
-        Map<Period, List<Version>> known = new HashMap<>();
+        Map<Period, Map<UUID, List<Version>>> found = new HashMap<>();
         jdbc.query("""
                 SELECT o.* FROM unnest(?::uuid[], ?::uuid[], ?::timestamptz[]) k(object_id, metric_id, ends_at)
                   JOIN observations o ON o.object_id = k.object_id AND o.metric_id = k.metric_id AND o.ends_at = k.ends_at
-                 WHERE o.data_source_id IS NOT DISTINCT FROM ?::uuid AND o.origin_object_id = o.object_id
+                 WHERE o.data_source_id IS NOT DISTINCT FROM ?::uuid
                  ORDER BY o.known_from, o.superseded_at NULLS LAST
                 """, rs -> {
             Version v = new Version();
             v.id = rs.getObject("id", UUID.class);
+            v.origin = rs.getObject("origin_object_id", UUID.class);
             v.content = new Incoming(rs.getObject("object_id", UUID.class), rs.getObject("metric_id", UUID.class), instant(rs, "starts_at"), instant(rs, "ends_at"), null,
                     rs.getBigDecimal("value"), rs.getString("unit"), rs.getString("currency"), null, null);
             v.knownFrom = instant(rs, "known_from");
             v.supersededAt = instant(rs, "superseded_at");
-            known.computeIfAbsent(new Period(v.content.objectId(), v.content.metricId(), v.content.start(), v.content.end()), k -> new ArrayList<>()).add(v);
+            found.computeIfAbsent(new Period(v.content.objectId(), v.content.metricId(), v.content.start(), v.content.end()), k -> new LinkedHashMap<>())
+                    .computeIfAbsent(v.origin, k -> new ArrayList<>()).add(v);
         }, array(ends, Period::objectId), array(ends, Period::metricId), times(ends, Period::end), dataSourceId);
+        // Two objects of the same source that were merged can both have a value for a period. The one that remained continues.
+        Map<Period, List<Version>> known = new HashMap<>();
+        found.forEach((period, byOrigin) -> known.put(period, byOrigin.getOrDefault(period.objectId(), byOrigin.values().iterator().next())));
         return known;
     }
 
@@ -160,12 +168,12 @@ public class ObservationStore {
         jdbc.update("""
                 INSERT INTO observations (object_id, origin_object_id, metric_id, data_source_id, starts_at, ends_at, frequency, value, unit, currency, reference,
                                           known_from, superseded_at, fetched_at)
-                SELECT k.object_id, k.object_id, k.metric_id, ?::uuid, k.starts_at, k.ends_at, k.frequency, k.value, k.unit, k.currency, k.reference,
+                SELECT k.object_id, k.origin_object_id, k.metric_id, ?::uuid, k.starts_at, k.ends_at, k.frequency, k.value, k.unit, k.currency, k.reference,
                        k.known_from, k.superseded_at, ?
-                  FROM unnest(?::uuid[], ?::uuid[], ?::timestamptz[], ?::timestamptz[], ?::text[], ?::numeric[], ?::text[], ?::text[], ?::text[],
+                  FROM unnest(?::uuid[], ?::uuid[], ?::uuid[], ?::timestamptz[], ?::timestamptz[], ?::text[], ?::numeric[], ?::text[], ?::text[], ?::text[],
                               ?::timestamptz[], ?::timestamptz[])
-                       k(object_id, metric_id, starts_at, ends_at, frequency, value, unit, currency, reference, known_from, superseded_at)
-                """, dataSourceId, now.atOffset(ZoneOffset.UTC), array(versions, v -> v.content.objectId()), array(versions, v -> v.content.metricId()),
+                       k(object_id, origin_object_id, metric_id, starts_at, ends_at, frequency, value, unit, currency, reference, known_from, superseded_at)
+                """, dataSourceId, now.atOffset(ZoneOffset.UTC), array(versions, v -> v.content.objectId()), array(versions, v -> v.origin), array(versions, v -> v.content.metricId()),
                 times(versions, v -> v.content.start()), times(versions, v -> v.content.end()),
                 texts(versions, v -> v.content.frequency() == null ? null : v.content.frequency().name()),
                 versions.stream().map(v -> v.content.value()).toArray(BigDecimal[]::new), texts(versions, v -> v.content.unit()),
@@ -260,13 +268,21 @@ public class ObservationStore {
         return jdbc.update("UPDATE observations SET object_id = ? WHERE object_id = ?", winner, loser);
     }
 
-    /** Undoes {@link #move}. Has to be called after the objects are separate again. */
+    /**
+     * Undoes {@link #move}. Has to be called after the objects are separate again. Periods that a source of the loser delivered in
+     * the meantime go along, unless the winner has a record of the same source.
+     */
     public void moveBack(UUID loser, UUID winner) {
         jdbc.update("""
                 WITH RECURSIVE merged(id) AS (
                     SELECT ?::uuid UNION SELECT o.id FROM ontology_objects o JOIN merged m ON o.merged_into = m.id)
                 UPDATE observations SET object_id = ? WHERE object_id = ? AND origin_object_id IN (SELECT id FROM merged)
                 """, loser, loser, winner);
+        jdbc.update("""
+                UPDATE observations SET object_id = ?, origin_object_id = ?
+                 WHERE object_id = ? AND data_source_id IN (SELECT data_source_id FROM object_sources WHERE object_id = ?)
+                   AND data_source_id NOT IN (SELECT data_source_id FROM object_sources WHERE object_id = ? AND data_source_id IS NOT NULL)
+                """, loser, loser, winner, loser, winner);
     }
 
     private static <T> UUID[] array(List<T> items, Function<T, UUID> id) {

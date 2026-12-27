@@ -3,6 +3,7 @@ package com.nexoai.ontology.object;
 import com.nexoai.ontology.support.IntegrationTest;
 import com.nexoai.ontology.support.Workspace;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -121,7 +122,8 @@ class MatchRulesIT extends IntegrationTest {
         return Map.of("linkType", "is_officer_of", "targetExternalId", company, "targetSource", source, "properties", Map.of("role", role));
     }
 
-    @Test
+    /** Repeated, because the result must not depend on whether the persons or the companies are looked at first. */
+    @RepeatedTest(5)
     void persons_are_the_same_only_at_the_same_company() {
         send("edgar", List.of(item("Company", "1", Map.of("name", "Alpine Robotics Inc", "cik", "0000000001", "ticker", "ALP", "exchange", "XNAS")),
                 item("Company", "2", Map.of("name", "Delta Air Inc", "cik", "0000000002", "ticker", "DAL", "exchange", "XNYS")),

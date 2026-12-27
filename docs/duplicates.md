@@ -25,7 +25,11 @@ the pair goes to the review instead. If keys differ and none is equal, the objec
 **Similarity** counts only for objects that have no key in common. It compares names without case, accents and
 punctuation, `LEGAL_NAME` also without the legal form, `PERSON_NAME` also without titles, initials and order. From
 `review` on a pair is proposed, from `merge` on it is merged. With `within`, only objects that lead to the same object
-over this link type are compared: two people with the same name are one only at the same company.
+over this link type are compared: two people with the same name are one only at the same company. When two companies are
+merged, their people are compared too.
+
+A **primary key** of the type needs no rule: a record of another source with the same key describes the same object from the
+start, and no second one is created.
 
 Without rules, objects with an equal e-mail address, phone or tax number and objects with similar names are proposed.
 Nothing is merged without a person.
