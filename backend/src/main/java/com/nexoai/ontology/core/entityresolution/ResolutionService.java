@@ -6,10 +6,13 @@ import com.nexoai.ontology.core.entityresolution.EntityResolutionEngine.Candidat
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.jobs.JobQueue;
+import com.nexoai.ontology.core.notification.EventType;
+import com.nexoai.ontology.core.notification.NotificationService;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
+import com.nexoai.ontology.core.security.Permission;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -54,12 +57,13 @@ public class ResolutionService {
     private final SchemaCatalog schema;
     private final JobQueue jobs;
     private final AuditEventService audit;
+    private final NotificationService notifications;
 
     /** Queues a pair for review unless it was already decided. */
     void propose(OntologyObject subject, Candidate candidate) {
         // Stored in a fixed order, so that a pair exists once whichever object was looked at first
         boolean ordered = subject.getId().toString().compareTo(candidate.objectId().toString()) < 0;
-        jdbc.update("""
+        int changed = jdbc.update("""
                 INSERT INTO resolution_decisions (tenant_id, object_type_id, candidate_a_id, candidate_b_id, match_type,
                                                   confidence, features)
                 VALUES (current_tenant_id(), ?, ?, ?, ?, ?, ?::jsonb)
@@ -69,6 +73,11 @@ public class ResolutionService {
                 """, subject.getObjectTypeId(), ordered ? subject.getId() : candidate.objectId(),
                 ordered ? candidate.objectId() : subject.getId(), candidate.matchType().name(), candidate.confidence(),
                 mapper.writeValueAsString(candidate.features()));
+        // One message until someone has read it, however many pairs there are
+        if (changed > 0) {
+            notifications.notifyHolders(Permission.QUALITY_MANAGE, null, EventType.REVIEW_QUEUE, Map.of("objectType", subject.getObjectTypeName()),
+                    "/duplicates", "review:" + subject.getObjectTypeId());
+        }
     }
 
     /** Checks all objects of a type in the background. Returns their number. */

@@ -1,37 +1,27 @@
 package com.nexoai.ontology.core.notification;
 
-import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
-import java.util.UUID;
-
-/**
- * One delivery target (Slack, Teams, Email, InApp, ...). The dispatcher routes
- * each pending notification to the channels enabled for its tenant + event type
- * and records per-channel success/failure back onto the notification row.
- *
- * Implementations MUST NOT throw on transport failure — return a DeliveryResult
- * with success=false and an error message so the dispatcher can track retries.
- */
+/** Delivers messages in one way. */
 public interface NotificationChannel {
 
-    /** Channel identifier stored in notification_preferences.channel. */
-    String name();
+    /**
+     * @param recipient e-mail address of the person; null for a room
+     * @param link      address in the user interface, or null
+     * @param footer    explains why the person gets this; null for a room
+     */
+    record Message(String recipient, String title, String body, String link, String footer) {}
 
-    DeliveryResult send(NotificationRequest req, JsonNode channelConfig);
+    Channel channel();
 
-    record DeliveryResult(boolean success, String externalId, String error) {
-        public static DeliveryResult ok()             { return new DeliveryResult(true, null, null); }
-        public static DeliveryResult ok(String id)    { return new DeliveryResult(true, id, null); }
-        public static DeliveryResult fail(String err) { return new DeliveryResult(false, null, err); }
+    /** Whether the operator has set up what the channel needs. */
+    default boolean available() {
+        return true;
     }
 
-    record NotificationRequest(
-            UUID id,
-            UUID tenantId,
-            String eventType,
-            String recipient,
-            String title,
-            String body,
-            JsonNode context
-    ) {}
+    /**
+     * @param config settings of the person for this channel, with readable secrets
+     * @throws RuntimeException if the message was not accepted; it is sent again later
+     */
+    void send(Message message, ObjectNode config);
 }

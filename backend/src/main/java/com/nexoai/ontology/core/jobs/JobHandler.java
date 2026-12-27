@@ -19,6 +19,9 @@ public interface JobHandler {
         return 8;
     }
 
+    /** Called once when the last attempt failed. */
+    default void givenUp(JsonNode payload, String error) {}
+
     default Duration backoff(int attempt) {
         return Duration.ofSeconds(Math.min(3600, 5L << Math.min(attempt, 10)));
     }

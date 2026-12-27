@@ -213,6 +213,18 @@ public class GdprErasureService {
         records.put("workflowRuns", jdbc.update("UPDATE workflow_runs SET trigger_data = '{}', step_results = '[]'"
                 + " WHERE trigger_data::text ILIKE ANY(?) OR step_results::text ILIKE ANY(?)", patterns, patterns));
         records.put("savedSearches", jdbc.update("DELETE FROM saved_searches WHERE query::text ILIKE ANY(?)", (Object) patterns));
+        int workflows = 0;
+        for (String identifier : identifiers) {
+            String json = mapper.writeValueAsString(identifier), regex = json.substring(1, json.length() - 1).replaceAll("([^\\p{L}\\p{N}])", "\\\\$1");
+            for (String target : List.of("workflows.steps", "workflows.trigger_config", "workflow_runs.steps")) {
+                String table = target.split("\\.")[0], column = target.split("\\.")[1];
+                workflows += jdbc.update("UPDATE " + table + " SET " + column + " = regexp_replace(" + column + "::text, ?, ?, 'gi')::jsonb WHERE "
+                        + column + "::text ~* ?", regex, pseudonym(identifier), regex);
+            }
+        }
+        records.put("workflowDefinitions", workflows);
+        // They show the state before the erasure
+        records.put("exportFiles", jdbc.update("DELETE FROM stored_files WHERE purpose = 'EXPORT'"));
     }
 
     /** Audit events stay, but their details no longer name the person. */
@@ -236,17 +248,25 @@ public class GdprErasureService {
         int count = 0;
         for (String identifier : identifiers) {
             String pseudonym = pseudonym(identifier);
-            for (String column : List.of("audit_events.actor", "object_history.changed_by", "property_lineage.changed_by",
-                    "action_log.performed_by", "action_log.decided_by", "agent_sessions.created_by", "agent_audit_log.performed_by",
-                    "object_comments.author", "schema_versions.created_by", "resolution_decisions.resolved_by",
-                    "ontology_objects.merged_by", "api_keys.created_by")) {
-                String[] parts = column.split("\\.");
-                count += jdbc.update("UPDATE " + parts[0] + " SET " + parts[1] + " = ? WHERE " + parts[1] + " = ?", pseudonym, identifier);
+            for (Column column : authorColumns()) {
+                count += jdbc.update("UPDATE " + column.table() + " SET " + column.name() + " = ? WHERE " + column.name() + " = ?", pseudonym, identifier);
             }
             for (String table : List.of("object_watches", "saved_searches", "notification_preferences")) {
                 count += jdbc.update("DELETE FROM " + table + " WHERE user_email = ?", identifier);
             }
         }
         records.put("authorship", count);
+    }
+
+    private record Column(String table, String name) {}
+
+    /** Every column that names who did something. Taken from the database, so that a new table cannot be forgotten. */
+    private List<Column> authorColumns() {
+        return jdbc.query("""
+                SELECT c.table_name, c.column_name FROM information_schema.columns c
+                  JOIN information_schema.columns t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.column_name = 'tenant_id'
+                 WHERE c.table_schema = 'public' AND c.data_type = 'character varying'
+                   AND (c.column_name LIKE '%\\_by' OR c.column_name IN ('actor', 'author'))
+                """, (rs, i) -> new Column(rs.getString(1), rs.getString(2)));
     }
 }

@@ -38,6 +38,20 @@ spring:
       pool:
         size: 4
 
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:true}
+      mail.smtp.starttls.enable: true
+      # Never send credentials or messages in clear unless the operator says so
+      mail.smtp.starttls.required: ${MAIL_REQUIRE_TLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
+
   data:
     redis:
       host: ${REDIS_HOST:localhost}
@@ -107,6 +121,18 @@ nexo:
     max-records: ${SYNC_MAX_RECORDS:1000000}
   files:
     max-upload-size: ${MAX_UPLOAD_SIZE:100MB}
+  export:
+    # How long the file of an export can be downloaded
+    retention: ${EXPORT_RETENTION:7d}
+  workflow:
+    poll-interval: 5s
+  # Address of the user interface, for links in e-mails
+  public-url: ${PUBLIC_URL:}
+  mail:
+    # Sender of e-mails. Without it, or without MAIL_HOST, there is no e-mail channel
+    from: ${MAIL_FROM:}
+    # When the daily summary is sent (UTC)
+    digest-time: ${MAIL_DIGEST_TIME:06:00}
   jobs:
     concurrency: ${JOBS_CONCURRENCY:4}
     poll-interval: 500ms

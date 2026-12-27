@@ -5,6 +5,8 @@ import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.jobs.JobQueue;
+import com.nexoai.ontology.core.notification.EventType;
+import com.nexoai.ontology.core.notification.NotificationService;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.object.ObjectWriter;
@@ -48,17 +50,19 @@ public class ActionEngine {
     private final ObjectWriter writer;
     private final SideEffectJob sideEffects;
     private final JobQueue jobs;
+    private final NotificationService notifications;
     private final ObjectMapper mapper;
     private final TransactionTemplate transaction;
 
     ActionEngine(ActionStore store, SchemaCatalog schema, ObjectStore objects, ObjectWriter writer,
-                 SideEffectJob sideEffects, JobQueue jobs, ObjectMapper mapper, PlatformTransactionManager transactions) {
+                 SideEffectJob sideEffects, JobQueue jobs, NotificationService notifications, ObjectMapper mapper, PlatformTransactionManager transactions) {
         this.store = store;
         this.schema = schema;
         this.objects = objects;
         this.writer = writer;
         this.sideEffects = sideEffects;
         this.jobs = jobs;
+        this.notifications = notifications;
         this.mapper = mapper;
         this.transaction = new TransactionTemplate(transactions);
     }
@@ -130,7 +134,12 @@ public class ActionEngine {
         record = new ActionRecord(record.id(), record.actionTypeId(), record.actionType(), record.objectId(),
                 Status.PENDING_APPROVAL, record.performedBy(), record.performedAt(), record.params(), record.beforeState(),
                 after, record.objectVersion(), sessionId, reasoning, null, null, null, null);
-        store.insert(record);
+        ActionRecord pending = record;
+        transaction.executeWithoutResult(status -> {
+            store.insert(pending);
+            notifications.notifyHolders(Permission.ACTIONS_APPROVE, type.allowSelfApproval() ? null : pending.performedBy(), EventType.APPROVAL_PENDING,
+                    Map.of("action", type.displayName(), "requester", pending.performedBy()), "/actions/" + pending.id(), null);
+        });
         return new ActionResult(Status.PENDING_APPROVAL, record.objectId(), "The action waits for approval", record.id());
     }
 

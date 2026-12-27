@@ -22,6 +22,8 @@
         <pgvector.version>0.1.6</pgvector.version>
         <djl.version>0.41.0</djl.version>
         <jjwt.version>0.13.0</jjwt.version>
+        <re2j.version>1.9</re2j.version>
+        <greenmail.version>2.1.19</greenmail.version>
         <opencsv.version>5.12.0</opencsv.version>
     </properties>
 
@@ -142,6 +144,18 @@
             <artifactId>micrometer-registry-prometheus</artifactId>
         </dependency>
 
+        <!-- E-mail -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-mail</artifactId>
+        </dependency>
+        <!-- Regular expressions from users, in linear time -->
+        <dependency>
+            <groupId>com.google.re2j</groupId>
+            <artifactId>re2j</artifactId>
+            <version>${re2j.version}</version>
+        </dependency>
+
         <!-- OpenCSV -->
         <dependency>
             <groupId>com.opencsv</groupId>
@@ -157,6 +171,12 @@
         </dependency>
 
         <!-- Tests -->
+        <dependency>
+            <groupId>com.icegreen</groupId>
+            <artifactId>greenmail-junit5</artifactId>
+            <version>${greenmail.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc-test</artifactId>

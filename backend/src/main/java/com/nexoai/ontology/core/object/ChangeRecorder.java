@@ -53,6 +53,7 @@ class ChangeRecorder {
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final ApplicationEventPublisher events;
+    private final List<ChangeListener> listeners;
 
     void objects(List<Change> changes, ChangeSource source, Instant at) {
         if (changes.isEmpty()) return;
@@ -73,6 +74,7 @@ class ChangeRecorder {
         List<Object[]> lineage = new ArrayList<>();
         List<Object[]> audit = new ArrayList<>();
         List<ObjectChangeEvent> published = new ArrayList<>();
+        List<ChangeListener.ObjectChange> announced = new ArrayList<>();
         Map<Operation, Integer> usage = new LinkedHashMap<>();
         for (Change c : changes) {
             UUID id = c.subject().getId();
@@ -95,11 +97,17 @@ class ChangeRecorder {
             audit.add(new Object[]{"OBJECT_" + past(c.operation()), actor, "object", id, mapper.writeValueAsString(details)});
             published.add(new ObjectChangeEvent(past(c.operation()), id, c.subject().getObjectTypeName(), at));
             usage.merge(c.operation(), 1, Integer::sum);
+            announced.add(new ChangeListener.ObjectChange(switch (c.operation()) {
+                case CREATE, RESTORE -> ChangeListener.Operation.CREATED;
+                case UPDATE -> ChangeListener.Operation.UPDATED;
+                case DELETE -> ChangeListener.Operation.DELETED;
+            }, c.before(), c.after(), changed));
         }
         if (!lineage.isEmpty()) jdbc.batchUpdate(LINEAGE, lineage);
         jdbc.batchUpdate(AUDIT, audit);
         usage.forEach((operation, count) -> jdbc.update("INSERT INTO usage_events (event_type, quantity) VALUES (?, ?)",
                 "OBJECT_" + past(operation), count));
+        listeners.forEach(listener -> listener.objectsChanged(announced));
         events.publishEvent(new ObjectsChanged(TenantContext.getTenantId(), published));
     }
 
@@ -120,6 +128,8 @@ class ChangeRecorder {
         }
         jdbc.batchUpdate(LINEAGE, lineage);
         jdbc.batchUpdate(AUDIT, audit);
+        listeners.forEach(listener -> listener.linksChanged(changes.stream().map(c -> new ChangeListener.LinkChange(c.created(),
+                c.linkId(), c.linkType(), c.sourceId(), c.targetId())).toList()));
         events.publishEvent(new ObjectsChanged(TenantContext.getTenantId(), published));
     }
 

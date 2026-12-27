@@ -44,8 +44,10 @@ class CrossTenantIT extends IntegrationTest {
         ids.put("apiKey", UUID.fromString(a.api().post("/api/v1/api-keys", Map.of("name", "k", "scopes", List.of("objects:read"))).json().at("/key/id").asString()));
         ids.put("dashboard", insert("dashboards (tenant_id, name) VALUES (?, 'd')", a));
         ids.put("workflow", insert("workflows (tenant_id, name, trigger_type) VALUES (?, 'w', 'MANUAL')", a));
-        ids.put("export", insert("data_export_jobs (tenant_id, status) VALUES (?, 'COMPLETED')", a));
-        ids.put("notification", insert("notifications (tenant_id, user_email, type, title, status) VALUES (?, 'x', 'T', 't', 'DELIVERED')", a));
+        ids.put("run", ownerJdbc.queryForObject("INSERT INTO workflow_runs (tenant_id, workflow_id, status) VALUES (?, ?, 'WAITING') RETURNING id", UUID.class, a.id(), ids.get("workflow")));
+        ids.put("search", insert("saved_searches (tenant_id, user_email, name, query) VALUES (?, 'x', 's', '{}')", a));
+        ids.put("export", insert("data_transfers (tenant_id, status) VALUES (?, 'COMPLETED')", a));
+        ids.put("notification", insert("notifications (tenant_id, user_email, type, title) VALUES (?, 'x', 'T', 't')", a));
         ids.put("dataSource", insert("data_source_definitions (tenant_id, api_name, display_name, connector_type, config, is_active) VALUES (?, 'd', 'd', 'CSV', '{}', false)", a));
         ids.put("deadLetter", insert("cdc_dead_letter_queue (tenant_id, stream_key, event_data) VALUES (?, 's', '{}')", a));
         ids.put("job", insert("jobs (tenant_id, type, status) VALUES (?, 'NONE', 'DEAD')", a));

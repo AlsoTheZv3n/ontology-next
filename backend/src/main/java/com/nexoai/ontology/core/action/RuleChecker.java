@@ -1,11 +1,11 @@
 package com.nexoai.ontology.core.action;
 
+import com.google.re2j.Pattern;
+import com.google.re2j.PatternSyntaxException;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.regex.PatternSyntaxException;
 
 /** Checks the parameters of an action against the rules of its type. */
 final class RuleChecker {
@@ -22,7 +22,7 @@ final class RuleChecker {
                 case "NOT_NULL" -> !missing;
                 case "MIN" -> missing || value.asDouble(Double.NaN) >= Double.parseDouble(parts[1]);
                 case "MAX" -> missing || value.asDouble(Double.NaN) <= Double.parseDouble(parts[1]);
-                case "REGEX" -> missing || value.asString("").matches(parts[1]);
+                case "REGEX" -> missing || Pattern.matches(parts[1], value.asString(""));
                 default -> false;
             };
             if (!ok) errors.add(rule.errorMessage());

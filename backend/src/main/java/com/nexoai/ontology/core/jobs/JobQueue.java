@@ -37,6 +37,11 @@ public class JobQueue {
                 """, type, key, mapper.writeValueAsString(payload), delay.toMillis());
     }
 
+    public void enqueueAll(String type, List<?> payloads) {
+        jdbc.batchUpdate("INSERT INTO jobs (type, payload) VALUES (?, ?::jsonb)",
+                payloads.stream().map(p -> new Object[]{type, mapper.writeValueAsString(p)}).toList());
+    }
+
     /** Jobs that used up their attempts. */
     public List<Map<String, Object>> dead(int limit) {
         return jdbc.queryForList("""

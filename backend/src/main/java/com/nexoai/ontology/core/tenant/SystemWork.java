@@ -42,12 +42,9 @@ public class SystemWork {
         return items("SELECT * FROM system_claim_syncs(?, ?, ? * interval '1 second')", now.atOffset(ZoneOffset.UTC), limit, lease.toSeconds());
     }
 
-    public List<Item> pendingNotifications(int maxAttempts, int limit) {
-        return items("SELECT * FROM system_pending_notifications(?, ?)", maxAttempts, limit);
-    }
-
-    public List<Item> dueWorkflowRuns(int limit) {
-        return items("SELECT * FROM system_due_workflow_runs(?)", limit);
+    /** Workflows whose schedule is due. They stay due until their next time is set. */
+    public List<Item> dueWorkflows(Instant now, int limit) {
+        return items("SELECT * FROM system_due_workflows(?, ?)", now.atOffset(ZoneOffset.UTC), limit);
     }
 
     public List<Job> claimJobs(int limit, Duration lease) {

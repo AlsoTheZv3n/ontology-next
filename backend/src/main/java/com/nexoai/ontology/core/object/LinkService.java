@@ -121,6 +121,28 @@ public class LinkService {
         return waiting.size();
     }
 
+    /**
+     * Creates links between objects that are known by reference. References that lead nowhere and links that
+     * the cardinality forbids are left out.
+     *
+     * @return number of links that exist afterwards
+     */
+    public int connect(LinkDefinition type, List<Map.Entry<ExternalRef, ExternalRef>> pairs, ChangeSource source) {
+        Map<ExternalRef, UUID> sources = resolve(type.sourceTypeId(), pairs.stream().map(Map.Entry::getKey).collect(Collectors.toSet()));
+        Map<ExternalRef, UUID> targets = resolve(type.targetTypeId(), pairs.stream().map(Map.Entry::getValue).collect(Collectors.toSet()));
+        Set<Ends> wanted = new LinkedHashSet<>();
+        for (var pair : pairs) {
+            UUID from = sources.get(pair.getKey()), to = targets.get(pair.getValue());
+            if (from != null && to != null) wanted.add(new Ends(from, to));
+        }
+        Set<Ends> existing = new HashSet<>();
+        jdbc.query("SELECT source_id, target_id FROM object_links WHERE link_type_id = ? AND source_id = ANY(?)", rs -> {
+            existing.add(new Ends(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)));
+        }, type.id(), wanted.stream().map(Ends::sourceId).toArray(UUID[]::new));
+        Set<Ends> refused = insertAll(type, wanted.stream().filter(ends -> !existing.contains(ends)).toList(), null, source);
+        return wanted.size() - refused.size();
+    }
+
     private static Object[] pending(LinkDefinition type, UUID object, boolean incoming, UUID otherType, ExternalRef ref, UUID dataSourceId) {
         return new Object[]{type.id(), object, incoming, otherType, ref.dataSourceId(), ref.externalId(), dataSourceId};
     }

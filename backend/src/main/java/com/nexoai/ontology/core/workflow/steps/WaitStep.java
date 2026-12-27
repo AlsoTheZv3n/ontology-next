@@ -1,58 +1,36 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
-import com.nexoai.ontology.core.workflow.WorkflowContext;
-import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
-import lombok.RequiredArgsConstructor;
+import com.nexoai.ontology.core.workflow.WorkflowStep;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
-/**
- * Blocks the executing thread for durationMs (capped at 10s so a misconfigured
- * workflow can't monopolize the pool). Long waits should use a resume-later
- * scheduler instead — tracked as a future improvement.
- */
+/** Pauses the run for {@code seconds}, at most 30 days. No thread waits meanwhile, and a restart does not matter. */
 @Component
-@RequiredArgsConstructor
-public class WaitStep implements WorkflowStepExecutor {
+public class WaitStep implements WorkflowStep {
 
-    /** Cap on inline waits — anything longer than this is converted to a PAUSE. */
-    static final long INLINE_WAIT_THRESHOLD_MS = 2_000L;
-    /** Hard cap on inline waits even when PAUSE is unavailable (defence in depth). */
-    static final long MAX_INLINE_MS = 10_000L;
-    /** Special StepResult status that tells WorkflowService to persist + resume later. */
-    public static final String STATUS_PAUSE = "PAUSE";
-
-    private final ObjectMapper mapper;
-
-    @Override public String stepType() { return "WAIT"; }
+    public static final String TYPE = "WAIT";
+    private static final long MAX_SECONDS = 30L * 24 * 3600;
 
     @Override
-    public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        long requested = cfg.path("durationMs").asLong(0);
-        if (requested < 0) return StepResult.fail("durationMs must be >= 0");
+    public String type() {
+        return TYPE;
+    }
 
-        // Long waits are deferred: emit a PAUSE result with a resume timestamp.
-        // WorkflowService recognises the special status and persists the run as
-        // PAUSED with resume_at — WorkflowResumeScheduler picks it up later.
-        if (requested > INLINE_WAIT_THRESHOLD_MS) {
-            ObjectNode out = mapper.createObjectNode();
-            out.put("waitedMs", 0);
-            out.put("pauseUntilMs", System.currentTimeMillis() + requested);
-            out.put("requestedMs", requested);
-            return new StepResult(STATUS_PAUSE, out, null);
-        }
+    @Override
+    public void check(ObjectNode step) {
+        if (!step.path("seconds").asString("").contains("${")) seconds(step);
+    }
 
-        long ms = Math.min(requested, MAX_INLINE_MS);
-        try {
-            if (ms > 0) Thread.sleep(ms);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return StepResult.fail("interrupted");
-        }
-        ObjectNode out = mapper.createObjectNode();
-        out.put("waitedMs", ms);
-        return StepResult.ok(out);
+    @Override
+    public JsonNode execute(ObjectNode step, Context context) {
+        return JsonNodeFactory.instance.objectNode().put("seconds", seconds(step));
+    }
+
+    private static long seconds(ObjectNode step) {
+        long seconds = step.has("durationMs") ? Math.ceilDiv(step.path("durationMs").asLong(-1), 1000) : step.path("seconds").asLong(-1);
+        if (seconds < 0 || seconds > MAX_SECONDS) throw WorkflowStep.invalid(step, "seconds has to be between 0 and " + MAX_SECONDS);
+        return seconds;
     }
 }

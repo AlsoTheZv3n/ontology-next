@@ -1,4 +1,15 @@
+spring:
+  mail:
+    host: localhost
+    properties:
+      mail.smtp.auth: false
+      # The certificate of the test server is self-signed
+      mail.smtp.ssl.trust: localhost
+      mail.smtp.ssl.checkserveridentity: false
 nexo:
+  public-url: https://app.nexo.example/
+  mail:
+    from: nexo@platform.example
   ml:
     fail-fast: false
   encryption:
@@ -21,6 +32,8 @@ nexo:
     allowed-private-hosts: localhost
   jobs:
     poll-interval: 50ms
+  workflow:
+    poll-interval: 200ms
   sync:
     poll-interval: 100ms
     batch-size: 50

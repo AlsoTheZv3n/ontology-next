@@ -1,81 +1,92 @@
 package com.nexoai.ontology.adapters.in.rest;
 
-import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.collab.CollaborationService;
+import com.nexoai.ontology.core.collab.CollaborationService.Comment;
+import com.nexoai.ontology.core.collab.CollaborationService.SavedSearch;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
+@RequestMapping("/api/v1")
 @RequiredArgsConstructor
 public class CollaborationController {
 
-    private final CollaborationService collaborationService;
+    public record CommentRequest(@NotBlank @Size(max = 10_000) String content) {}
 
-    // --- Comments ---
+    public record SearchRequest(@NotBlank @Size(max = 255) String name, @NotNull JsonNode query, boolean shared) {}
 
-    @PostMapping("/api/v1/objects/{objectId}/comments")
+    private final CollaborationService service;
+
+    @PostMapping("/objects/{objectId}/comments")
+    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('comments:write')")
-    public ResponseEntity<Map<String, Object>> addComment(@PathVariable UUID objectId,
-                                                           @RequestBody Map<String, Object> request) {
-        UUID tenantId = TenantContext.getTenantId();
-        String author = TenantContext.getCurrentUser();
-        String content = (String) request.get("content");
-
-        Map<String, Object> comment = collaborationService.addComment(tenantId, objectId, author, content);
-        return ResponseEntity.status(HttpStatus.CREATED).body(comment);
+    public Comment comment(@PathVariable UUID objectId, @Valid @RequestBody CommentRequest r) {
+        return service.comment(objectId, TenantContext.getCurrentUser(), r.content());
     }
 
-    @GetMapping("/api/v1/objects/{objectId}/comments")
+    @GetMapping("/objects/{objectId}/comments")
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<List<Map<String, Object>>> getComments(@PathVariable UUID objectId) {
-        return ResponseEntity.ok(collaborationService.getComments(objectId));
+    public List<Comment> comments(@PathVariable UUID objectId) {
+        return service.comments(objectId);
     }
 
-    // --- Watches ---
-
-    @PostMapping("/api/v1/objects/{objectId}/watch")
+    /** From now on the user is informed about new comments. */
+    @PutMapping("/objects/{objectId}/watch")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<Map<String, Object>> toggleWatch(@PathVariable UUID objectId) {
-        UUID tenantId = TenantContext.getTenantId();
-        String email = TenantContext.getCurrentUser();
-
-        Map<String, Object> result = collaborationService.watch(tenantId, objectId, email);
-        return ResponseEntity.ok(result);
+    public void watch(@PathVariable UUID objectId) {
+        service.watch(objectId, TenantContext.getCurrentUser(), true);
     }
 
-    @GetMapping("/api/v1/objects/{objectId}/watchers")
+    @DeleteMapping("/objects/{objectId}/watch")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<List<Map<String, Object>>> getWatchers(@PathVariable UUID objectId) {
-        return ResponseEntity.ok(collaborationService.getWatchers(objectId));
+    public void unwatch(@PathVariable UUID objectId) {
+        service.watch(objectId, TenantContext.getCurrentUser(), false);
     }
 
-    // --- Saved Searches ---
-
-    @PostMapping("/api/v1/saved-searches")
+    @GetMapping("/objects/{objectId}/watchers")
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<Map<String, Object>> saveSearch(@RequestBody Map<String, Object> request) {
-        UUID tenantId = TenantContext.getTenantId();
-        String email = TenantContext.getCurrentUser();
-        String name = (String) request.get("name");
-        String query = request.get("query") != null ? request.get("query").toString() : null;
-        boolean isShared = Boolean.TRUE.equals(request.get("isShared"));
-
-        Map<String, Object> search = collaborationService.saveSearch(tenantId, email, name, query, isShared);
-        return ResponseEntity.status(HttpStatus.CREATED).body(search);
+    public List<String> watchers(@PathVariable UUID objectId) {
+        return service.watchers(objectId);
     }
 
-    @GetMapping("/api/v1/saved-searches")
+    @PostMapping("/saved-searches")
+    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<List<Map<String, Object>>> getSavedSearches() {
-        UUID tenantId = TenantContext.getTenantId();
-        String userEmail = TenantContext.getCurrentUser();
-        return ResponseEntity.ok(collaborationService.getSavedSearches(tenantId, userEmail));
+    public SavedSearch saveSearch(@Valid @RequestBody SearchRequest r) {
+        return service.saveSearch(TenantContext.getCurrentUser(), r.name(), r.query(), r.shared());
+    }
+
+    @GetMapping("/saved-searches")
+    @PreAuthorize("hasAuthority('objects:read')")
+    public List<SavedSearch> savedSearches() {
+        return service.savedSearches(TenantContext.getCurrentUser());
+    }
+
+    @DeleteMapping("/saved-searches/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('objects:read')")
+    public void deleteSearch(@PathVariable UUID id) {
+        service.deleteSearch(id, TenantContext.getCurrentUser());
     }
 }

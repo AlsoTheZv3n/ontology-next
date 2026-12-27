@@ -1,17 +1,19 @@
 package com.nexoai.ontology.core.notification.channels;
 
-import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.net.OutboundHttp;
-import lombok.RequiredArgsConstructor;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
+import com.nexoai.ontology.core.notification.Channel;
 import com.nexoai.ontology.core.notification.NotificationChannel;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
-import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
-/** Posts to an incoming webhook of Microsoft Teams. Config: {@code webhookUrl}. */
+/** Posts an adaptive card to a workflow webhook of Microsoft Teams. Config: {@code webhookUrl}. */
 @Component
 @RequiredArgsConstructor
 public class TeamsChannel implements NotificationChannel {
@@ -19,27 +21,20 @@ public class TeamsChannel implements NotificationChannel {
     private final ObjectMapper mapper;
     private final OutboundHttp http;
 
-
-    @Override public String name() { return "TEAMS"; }
+    @Override
+    public Channel channel() {
+        return Channel.TEAMS;
+    }
 
     @Override
-    public DeliveryResult send(NotificationRequest req, JsonNode cfg) {
-        String url = cfg == null ? "" : cfg.path("webhookUrl").asString("");
-        if (url.isBlank()) return DeliveryResult.fail("no webhookUrl configured");
-
-        Map<String, Object> payload = Map.of(
-                "@type", "MessageCard",
-                "@context", "https://schema.org/extensions",
-                "summary", req.title(),
-                "themeColor", "0076D7",
-                "title", req.title(),
-                "text", req.body() == null ? "" : req.body()
-        );
-        try {
-            OutboundHttp.Response response = http.postJson(url, Map.of(), mapper.writeValueAsString(payload), Duration.ofSeconds(10));
-            return response.ok() ? DeliveryResult.ok() : DeliveryResult.fail("HTTP " + response.status());
-        } catch (OntologyException e) {
-            return DeliveryResult.fail(e.getMessage());
-        }
+    public void send(Message message, ObjectNode config) {
+        List<Object> body = new ArrayList<>();
+        body.add(Map.of("type", "TextBlock", "size", "Medium", "weight", "Bolder", "wrap", true, "text", SlackChannel.limit(message.title(), 250)));
+        if (!message.body().isBlank()) body.add(Map.of("type", "TextBlock", "wrap", true, "text", SlackChannel.limit(message.body(), 5000)));
+        Map<String, Object> card = new HashMap<>(Map.of("$schema", "http://adaptivecards.io/schemas/adaptive-card.json", "type", "AdaptiveCard",
+                "version", "1.4", "body", body));
+        if (message.link() != null) card.put("actions", List.of(Map.of("type", "Action.OpenUrl", "title", "Open", "url", message.link())));
+        WebhookMessages.post(http, mapper, config, Map.of("type", "message", "attachments", List.of(Map.of(
+                "contentType", "application/vnd.microsoft.card.adaptive", "content", card))), "Microsoft Teams");
     }
 }

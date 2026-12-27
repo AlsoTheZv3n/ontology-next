@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static com.nexoai.ontology.support.Workspace.eventually;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ErasureIT extends IntegrationTest {
@@ -122,13 +123,22 @@ class ErasureIT extends IntegrationTest {
         TestTenant tenant = newTenant();
         Workspace w = customers(tenant);
         tenant.api().post("/api/v1/me/erase", Map.of("confirm", "DELETE MY DATA")).expect(409);   // the last owner
-        Api member = newUser(tenant, Role.MEMBER);
+        Api member = newUser(tenant, Role.ADMIN);
         String email = member.get("/api/v1/me").json().at("/user/name").asString();
+        String workflow = member.post("/api/v1/workflows", Map.of("name", "Mine", "steps", List.of(
+                Map.of("type", "NOTIFY", "name", "tell", "recipients", List.of(email), "title", "x"), Map.of("type", "LOG", "message", "${trigger.who}")))).expect(201).json().path("id").asString();
+        member.post("/api/v1/workflows/" + workflow + "/trigger", Map.of("who", email)).expect(202);
+        eventually(() -> tenant.api().get("/api/v1/workflows/" + workflow + "/runs").json().at("/0/status").asString().equals("COMPLETED"));
+        member.put("/api/v1/notifications/settings", Map.of("language", "de", "channels", List.of(Map.of("channel", "EMAIL")))).expect(200);
+        member.upload("/api/v1/files", "x.csv", "a,b".getBytes()).expect(201);
         new Workspace(member).object("Customer", Map.of("name", "Me", "email", email));
         member.post("/api/v1/me/erase", Map.of("confirm", "yes")).expect(400);
         assertThat(member.get("/api/v1/me/erase/dry-run").expect(200).json().path("objects").size()).isEqualTo(1);
         member.post("/api/v1/me/erase", Map.of("confirm", "DELETE MY DATA")).expect(200);
         assertThat(tablesContaining(email, tenant)).isEmpty();
+        JsonNode steps = tenant.api().get("/api/v1/workflows/" + workflow).expect(200).json().path("steps");
+        assertThat(steps.at("/0/recipients/0").asString()).startsWith("erased-");
+        assertThat(steps.at("/0/name").asString()).isEqualTo("tell");
         assertThat(w.search("Customer", "").path("totalCount").asInt()).isEqualTo(1);
     }
 

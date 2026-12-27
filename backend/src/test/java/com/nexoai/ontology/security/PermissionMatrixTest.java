@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PermissionMatrixTest {
 
     /** Handlers that are reachable without login on purpose. */
-    private static final Set<String> PUBLIC = Set.of("AuthController", "OAuthCallbackController");
+    private static final Set<String> PUBLIC = Set.of("AuthController", "OAuthCallbackController", "DownloadController");
     private static final Pattern AUTHORITY = Pattern.compile("hasAuthority\\('([^']+)'\\)");
 
     private static List<Method> handlers() throws Exception {

@@ -18,7 +18,9 @@ look at the preview first.
 | Embeddings | Deleted and computed anew from what remains. |
 | Data sources | What a source delivers for an affected object is ignored from then on. |
 | Conversations with the agent, comments, workflow data | Texts that mention an identifier become `[erased]`. |
+| Workflows | An identifier in a definition, for example a recipient, is replaced by a pseudonym. The data of runs that mention it is deleted. |
 | Notifications, saved searches, rejected records, failed CDC events | Deleted if they mention an identifier. |
+| Stored export files | Deleted, because they show the state before. |
 | Author of changes (audit trail, history, comments, approvals) | Replaced by a pseudonym. The same person keeps the same one, so the trail stays consistent. |
 
 The erasure itself is logged with a keyed hash of the identifiers, the time, the person who ran it and
@@ -30,6 +32,7 @@ the number of affected records, but without any of the erased data.
 - the source systems behind the connectors
 - what was sent to webhooks, n8n, notification channels or a language model provider
 - files that users exported and downloaded
+- uploaded files that a CSV source reads; replace the file and delete the old one
 - log files of the server (they contain ids and counts, no property values)
 
 ## Where data goes

@@ -3,11 +3,14 @@ package com.nexoai.ontology.core.connector;
 import com.nexoai.ontology.core.billing.UsageMeteringService;
 import com.nexoai.ontology.core.crypto.SecretFields;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.notification.EventType;
+import com.nexoai.ontology.core.notification.NotificationService;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.Violation;
+import com.nexoai.ontology.core.security.Permission;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
@@ -22,6 +25,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -43,13 +47,14 @@ class SyncRunner {
     private final SchemaCatalog schema;
     private final SecretFields secrets;
     private final UsageMeteringService usage;
+    private final NotificationService notifications;
     private final MeterRegistry meters;
     private final Clock clock;
     private final int batchSize;
     private final int maxRecords;
 
     SyncRunner(ConnectorRegistry connectors, DataSourceStore store, RecordWriter writer, ObjectWriter objects, SchemaCatalog schema,
-               SecretFields secrets, UsageMeteringService usage, MeterRegistry meters, Clock clock,
+               SecretFields secrets, UsageMeteringService usage, NotificationService notifications, MeterRegistry meters, Clock clock,
                @Value("${nexo.sync.batch-size:500}") int batchSize, @Value("${nexo.sync.max-records:1000000}") int maxRecords) {
         this.connectors = connectors;
         this.store = store;
@@ -58,6 +63,7 @@ class SyncRunner {
         this.schema = schema;
         this.secrets = secrets;
         this.usage = usage;
+        this.notifications = notifications;
         this.meters = meters;
         this.clock = clock;
         this.batchSize = batchSize;
@@ -90,6 +96,10 @@ class SyncRunner {
         store.progress(sourceId, run, totals, LEASE, now);
         store.finishRun(run, status, error, load.ignored, now);
         store.releaseSource(sourceId, failed, cursor, next(source, failed, now), now);
+        if (failed && source.consecutiveFailures() == 0) {   // the first one after a success
+            notifications.notifyHolders(Permission.CONNECTORS_MANAGE, null, EventType.SYNC_FAILED, Map.of("source", source.displayName(), "error", error),
+                    "/connectors/" + sourceId, "sync:" + sourceId);
+        }
         meters.counter("nexo.sync.runs", "type", source.type().name(), "status", status.name()).increment();
         meters.counter("nexo.sync.records", "type", source.type().name()).increment(totals.read);
         log.info("Load {} of data source {}: {}, read {}, created {}, updated {}, deleted {}, rejected {}", run, sourceId, status,

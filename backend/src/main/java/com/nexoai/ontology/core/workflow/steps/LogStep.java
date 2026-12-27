@@ -1,34 +1,28 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ObjectNode;
-import com.nexoai.ontology.core.workflow.WorkflowContext;
-import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import com.nexoai.ontology.core.workflow.WorkflowStep;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
-/**
- * Writes the configured message to the app log and records it in the step output.
- * Useful as a placeholder or debugging aid in larger workflows — the message is
- * echoed into workflow_runs.step_results so the UI timeline can show it.
- */
+/** Keeps a text in the results of the run. It can contain data of objects, so it does not go to the server's log. */
 @Component
-@RequiredArgsConstructor
-@Slf4j
-public class LogStep implements WorkflowStepExecutor {
-
-    private final ObjectMapper mapper;
-
-    @Override public String stepType() { return "LOG"; }
+class LogStep implements WorkflowStep {
 
     @Override
-    public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        String message = cfg.path("message").asString("");
-        log.info("[workflow] {}", message);
-        ObjectNode out = mapper.createObjectNode();
-        out.put("logged", message);
-        return StepResult.ok(out);
+    public String type() {
+        return "LOG";
+    }
+
+    @Override
+    public void check(ObjectNode step) {
+        WorkflowStep.required(step, "message");
+    }
+
+    @Override
+    public JsonNode execute(ObjectNode step, Context context) {
+        JsonNode message = step.path("message");
+        return JsonNodeFactory.instance.objectNode().put("message", message.isValueNode() ? message.asString("") : message.toString());
     }
 }

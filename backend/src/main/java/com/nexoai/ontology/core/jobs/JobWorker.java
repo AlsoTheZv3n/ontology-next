@@ -106,9 +106,18 @@ public class JobWorker {
                         dead ? ", giving up" : "", e.toString());
                 reschedule(job, dead ? JobQueue.DEAD : "PENDING", e.getMessage(),
                         dead ? Duration.ZERO : handler.backoff(job.attempts()));
+                if (dead && handler != null) giveUp(handler, job, String.valueOf(e.getMessage()));
                 count(job, dead ? "dead" : "retry");
             }
         });
+    }
+
+    private void giveUp(JobHandler handler, SystemWork.Job job, String error) {
+        try {
+            handler.givenUp(mapper.readTree(job.payload()), error);
+        } catch (RuntimeException e) {
+            log.error("Job {} {} could not be closed", job.type(), job.id(), e);
+        }
     }
 
     private void reschedule(SystemWork.Job job, String status, String error, Duration delay) {

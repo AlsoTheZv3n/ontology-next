@@ -1,5 +1,7 @@
 package com.nexoai.ontology.support;
 
+import com.icegreen.greenmail.util.GreenMail;
+import com.icegreen.greenmail.util.ServerSetup;
 import com.nexoai.ontology.core.security.Role;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,7 +43,11 @@ public abstract class IntegrationTest {
     protected static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
             .withExposedPorts(6379).withNetwork(NETWORK).withNetworkAliases("redis");
 
+    /** Accepts every message, over STARTTLS as in production. */
+    protected static final GreenMail MAIL = new GreenMail(new ServerSetup(0, "localhost", ServerSetup.PROTOCOL_SMTP));
+
     static {
+        MAIL.start();
         POSTGRES.start();
         REDIS.start();
     }
@@ -73,6 +79,7 @@ public abstract class IntegrationTest {
         registry.add("spring.flyway.password", POSTGRES::getPassword);
         registry.add("spring.data.redis.host", REDIS::getHost);
         registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+        registry.add("spring.mail.port", () -> MAIL.getSmtp().getPort());
     }
 
     @BeforeEach
