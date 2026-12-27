@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.out.persistence.entity;
 
+import org.hibernate.annotations.TenantId;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
@@ -16,7 +17,8 @@ public class AgentSessionEntity {
     @Id @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
 
-    @Column(name = "tenant_id")
+    @TenantId
+    @Column(name = "tenant_id", nullable = false, updatable = false)
     private UUID tenantId;
 
     @Column(name = "created_by")

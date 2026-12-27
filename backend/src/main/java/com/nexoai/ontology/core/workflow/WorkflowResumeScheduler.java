@@ -4,10 +4,11 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import com.nexoai.ontology.core.tenant.SystemWork;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -31,6 +32,7 @@ public class WorkflowResumeScheduler {
 
     private static final int BATCH_SIZE = 10;
 
+    private final SystemWork systemWork;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final Map<String, WorkflowStepExecutor> executors;
@@ -38,8 +40,9 @@ public class WorkflowResumeScheduler {
     @Value("${nexo.workflow.resume.enabled:true}")
     private boolean enabled;
 
-    public WorkflowResumeScheduler(JdbcTemplate jdbc, ObjectMapper mapper,
+    public WorkflowResumeScheduler(SystemWork systemWork, JdbcTemplate jdbc, ObjectMapper mapper,
                                     List<WorkflowStepExecutor> executorList) {
+        this.systemWork = systemWork;
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.executors = executorList.stream()
@@ -49,35 +52,30 @@ public class WorkflowResumeScheduler {
     @Scheduled(fixedDelay = 30_000)
     public void resumeDueRuns() {
         if (!enabled) return;
-        List<Map<String, Object>> due;
-        try {
-            due = jdbc.queryForList("""
-                    SELECT id FROM workflow_runs
-                     WHERE status = 'PAUSED' AND resume_at <= NOW()
-                     ORDER BY resume_at
-                     LIMIT ?
-                     FOR UPDATE SKIP LOCKED
-                    """, BATCH_SIZE);
-        } catch (Exception e) {
-            log.debug("resume scheduler skipped: {}", e.getMessage());
-            return;
-        }
-        for (Map<String, Object> row : due) {
-            UUID runId = UUID.fromString(row.get("id").toString());
-            try {
-                resumeRun(runId);
-            } catch (Exception e) {
-                log.warn("Resume failed for {}: {}", runId, e.getMessage());
-                jdbc.update("""
-                        UPDATE workflow_runs
-                           SET status = 'FAILED', finished_at = NOW(), error_message = ?
-                         WHERE id = ?::uuid
-                        """, "resume failed: " + e.getMessage(), runId.toString());
-            }
+        for (SystemWork.Item run : systemWork.dueWorkflowRuns(BATCH_SIZE)) {
+            TenantContext.runAs(run.tenantId(), "system:workflow", () -> tryResume(run.id()));
         }
     }
 
-    @Transactional
+    private void tryResume(UUID runId) {
+        // Claim the run: of several instances that see it as due, only one gets the row.
+        int claimed = jdbc.update("""
+                UPDATE workflow_runs SET status = 'RUNNING'
+                 WHERE id = ?::uuid AND status = 'PAUSED'
+                """, runId.toString());
+        if (claimed == 0) return;
+        try {
+            resumeRun(runId);
+        } catch (Exception e) {
+            log.warn("Resume failed for {}: {}", runId, e.getMessage());
+            jdbc.update("""
+                    UPDATE workflow_runs
+                       SET status = 'FAILED', finished_at = NOW(), error_message = ?
+                     WHERE id = ?::uuid
+                    """, "resume failed: " + e.getMessage(), runId.toString());
+        }
+    }
+
     void resumeRun(UUID runId) throws Exception {
         Map<String, Object> run = jdbc.queryForMap(
                 "SELECT * FROM workflow_runs WHERE id = ?::uuid", runId.toString());

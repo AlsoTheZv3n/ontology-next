@@ -9,19 +9,10 @@ import org.springframework.context.annotation.Primary;
 
 import javax.sql.DataSource;
 
-/**
- * Wraps the Spring-Boot-managed HikariCP DataSource with a TenantAwareDataSource
- * so that every connection borrow automatically runs `SET app.tenant_id = '<uuid>'`.
- *
- * This is the runtime enforcement for the RLS policies defined in V10/V24.
- * Without this wrapper, RLS policies would not receive the tenant context and
- * would return zero rows for all queries (because current_tenant_id() returns
- * the sentinel UUID 00000000-... that matches no real tenant).
- */
+/** Runtime connection pool. Flyway uses its own credentials (spring.flyway.*). */
 @Configuration
 public class DataSourceConfig {
 
-    /** HikariCP pool — picks up spring.datasource.hikari.* and credentials. */
     @Bean
     @ConfigurationProperties("spring.datasource.hikari")
     public HikariDataSource hikariDataSource(DataSourceProperties props) {
@@ -30,7 +21,6 @@ public class DataSourceConfig {
                 .build();
     }
 
-    /** Primary DataSource — wraps Hikari with tenant-aware SET on every connection. */
     @Bean
     @Primary
     public DataSource dataSource(HikariDataSource hikari) {

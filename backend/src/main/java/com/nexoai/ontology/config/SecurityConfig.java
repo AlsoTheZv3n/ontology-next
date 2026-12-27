@@ -1,7 +1,7 @@
 package com.nexoai.ontology.config;
 
 import com.nexoai.ontology.core.tenant.JwtAuthFilter;
-import com.nexoai.ontology.core.tenant.TenantInterceptor;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -17,8 +17,6 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
-import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
 
@@ -26,9 +24,8 @@ import java.util.List;
 @EnableWebSecurity
 @EnableMethodSecurity
 @RequiredArgsConstructor
-public class SecurityConfig implements WebMvcConfigurer {
+public class SecurityConfig {
 
-    private final TenantInterceptor tenantInterceptor;
     private final JwtAuthFilter jwtAuthFilter;
 
     @Value("${nexo.security.auth-enforced:false}")
@@ -43,6 +40,8 @@ public class SecurityConfig implements WebMvcConfigurer {
 
         if (authEnforced) {
             http.authorizeHttpRequests(auth -> auth
+                // The original request was authorised already; without this, every error becomes a 403
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // Public — no auth required
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/api/v1/inbound/n8n/**").permitAll()
@@ -94,11 +93,5 @@ public class SecurityConfig implements WebMvcConfigurer {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
-    }
-
-    @Override
-    public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(tenantInterceptor)
-                .addPathPatterns("/api/**", "/graphql");
     }
 }

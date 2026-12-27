@@ -161,7 +161,7 @@ class GdprErasureServiceTest {
     @Test
     void second_erase_of_same_email_within_tenant_is_blocked() {
         UUID tenant = UUID.randomUUID();
-        TenantContext.setTenantId(tenant);
+        TenantContext.set(tenant, "tester@example.com", null);
         when(jdbc.queryForObject(contains("EXISTS"), eq(Boolean.class),
                 eq(tenant.toString()), anyString()))
                 .thenReturn(true);

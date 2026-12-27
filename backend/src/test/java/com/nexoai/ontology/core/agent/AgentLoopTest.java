@@ -1,5 +1,7 @@
 package com.nexoai.ontology.core.agent;
 
+import com.nexoai.ontology.core.tenant.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.AgentSessionEntity;
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaAgentAuditLogRepository;
@@ -45,8 +47,14 @@ class AgentLoopTest {
     private AgentSessionService service;
     private ObjectMapper objectMapper;
 
+    @AfterEach
+    void clearTenant() {
+        TenantContext.clear();
+    }
+
     @BeforeEach
     void setUp() {
+        TenantContext.set(UUID.randomUUID(), "tester@example.com", "MEMBER");
         objectMapper = new ObjectMapper();
         service = new AgentSessionService(
                 sessionRepository, approvalRepository, auditLogRepository,

@@ -72,9 +72,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private void authenticateWithJwt(String token, HttpServletRequest request) {
         try {
             JwtTokenService.JwtClaims claims = jwtTokenService.parse(token);
-            TenantContext.setTenantId(UUID.fromString(claims.tenantId()));
-            TenantContext.setCurrentUser(claims.email());
-            TenantContext.setCurrentRole(claims.role());
+            TenantContext.set(UUID.fromString(claims.tenantId()), claims.email(), claims.role());
 
             UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                     claims.email(),
@@ -100,9 +98,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         UUID keyId = UUID.fromString(keyRow.get("id").toString());
         String name = (String) keyRow.get("name");
 
-        TenantContext.setTenantId(tenantId);
-        TenantContext.setCurrentUser("apikey:" + name);
-        TenantContext.setCurrentRole("MEMBER"); // API keys default to MEMBER role
+        TenantContext.set(tenantId, "apikey:" + name, "MEMBER");
 
         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                 "apikey:" + name,

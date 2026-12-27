@@ -36,21 +36,11 @@ public class ResolutionRunner {
     private final ResolutionService resolutionService;
     private final MeterRegistry meterRegistry;
 
-    /**
-     * Run asynchronously so it doesn't slow down the upsert call path.
-     * TenantContext is captured at call time but ThreadLocal doesn't propagate
-     * to @Async threads by default — caller must pass tenantId explicitly.
-     */
+    /** Runs asynchronously so it does not slow down the write path. */
     @Async
     public void scheduleCheck(OntologyObject subject, UUID tenantId) {
         if (subject == null || tenantId == null) return;
-        // Set tenant in the async thread so RLS-aware queries work
-        TenantContext.setTenantId(tenantId);
-        try {
-            runCheck(subject, tenantId);
-        } finally {
-            TenantContext.clear();
-        }
+        TenantContext.runAs(tenantId, "system:resolution", () -> runCheck(subject, tenantId));
     }
 
     void runCheck(OntologyObject subject, UUID tenantId) {

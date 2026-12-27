@@ -1,0 +1,5 @@
+nexo:
+  ml:
+    fail-fast: false
+  security:
+    auth-enforced: true

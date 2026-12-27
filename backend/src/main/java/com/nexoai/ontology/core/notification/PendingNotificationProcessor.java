@@ -5,6 +5,8 @@ import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import com.nexoai.ontology.core.tenant.SystemWork;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -40,6 +42,7 @@ public class PendingNotificationProcessor {
     private static final int BATCH_SIZE = 50;
     private static final int MAX_ATTEMPTS = 3;
 
+    private final SystemWork systemWork;
     private final JdbcTemplate jdbc;
     private final NotificationDispatcher dispatcher;
     private final ObjectMapper mapper;
@@ -50,25 +53,17 @@ public class PendingNotificationProcessor {
     @Scheduled(fixedDelay = 5_000)
     public void drain() {
         if (!enabled) return;
-        List<Map<String, Object>> pending;
-        try {
-            pending = jdbc.queryForList("""
-                    SELECT id, tenant_id, user_email, type, title, message, metadata, attempts
-                      FROM notifications
-                     WHERE status = 'PENDING' AND attempts < ?
-                     ORDER BY created_at
-                     LIMIT ?
-                     FOR UPDATE SKIP LOCKED
-                    """, MAX_ATTEMPTS, BATCH_SIZE);
-        } catch (Exception e) {
-            log.debug("drain() skipped — likely tables not yet migrated: {}", e.getMessage());
-            return;
+        for (SystemWork.Item item : systemWork.pendingNotifications(MAX_ATTEMPTS, BATCH_SIZE)) {
+            TenantContext.runAs(item.tenantId(), "system:notifications", () -> processById(item.id()));
         }
-        if (pending.isEmpty()) return;
-        log.debug("Dispatching {} pending notifications", pending.size());
-        for (Map<String, Object> row : pending) {
-            processOne(row);
-        }
+    }
+
+    private void processById(UUID id) {
+        jdbc.queryForList("""
+                SELECT id, tenant_id, user_email, type, title, message, metadata, attempts
+                  FROM notifications
+                 WHERE id = ?::uuid AND status = 'PENDING'
+                """, id.toString()).forEach(this::processOne);
     }
 
     void processOne(Map<String, Object> row) {

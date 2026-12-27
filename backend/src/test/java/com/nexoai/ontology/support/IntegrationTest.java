@@ -1,0 +1,92 @@
+package com.nexoai.ontology.support;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+import tools.jackson.databind.ObjectMapper;
+
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Base for tests that run the whole application over HTTP: real Postgres and Redis, the runtime
+ * role without RLS bypass, and authentication enforced. Containers and the application context
+ * are shared by all subclasses, so every test works with tenants of its own ({@link #newTenant}).
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@ActiveProfiles("test")
+public abstract class IntegrationTest {
+
+    protected static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(
+            DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))
+            .withDatabaseName("nexo_test")
+            .withUsername("nexo_owner")
+            .withPassword("owner")
+            .withInitScript("postgres-init.sql");
+
+    protected static final GenericContainer<?> REDIS =
+            new GenericContainer<>(DockerImageName.parse("redis:7-alpine")).withExposedPorts(6379);
+
+    static {
+        POSTGRES.start();
+        REDIS.start();
+    }
+
+    private static final AtomicInteger SEQUENCE = new AtomicInteger();
+
+    @LocalServerPort
+    private int port;
+
+    @Autowired
+    protected ObjectMapper mapper;
+
+    /** Connection as the application sees the database: runtime role, bound to the current tenant. */
+    @Autowired
+    protected JdbcTemplate appJdbc;
+
+    /** Connection as schema owner. Sees every tenant; use it to verify, not to act. */
+    protected final JdbcTemplate ownerJdbc = new JdbcTemplate(new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+
+    protected Api anonymous;
+
+    @DynamicPropertySource
+    static void infrastructure(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", () -> "nexo_app");
+        registry.add("spring.datasource.password", () -> "app");
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+        registry.add("spring.data.redis.host", REDIS::getHost);
+        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+    }
+
+    @BeforeEach
+    void createClient() {
+        anonymous = new Api("http://localhost:" + port, null, mapper);
+    }
+
+    /** A tenant with one owner, and a client that is logged in as this owner. */
+    public record TestTenant(UUID id, String slug, String email, String password, Api api) {}
+
+    protected TestTenant newTenant() {
+        String slug = "t" + SEQUENCE.incrementAndGet() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        String email = "owner@" + slug + ".example";
+        String password = "correct-horse-battery-" + slug;
+        Api.Response r = anonymous.post("/api/auth/register", Map.of(
+                "tenantApiName", slug, "tenantDisplayName", slug, "email", email, "password", password));
+        r.expect(200);
+        return new TestTenant(UUID.fromString(r.json().path("tenantId").asString()), slug, email, password,
+                anonymous.withToken(r.json().path("token").asString()));
+    }
+}

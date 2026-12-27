@@ -6,6 +6,7 @@ import com.nexoai.ontology.adapters.out.persistence.repository.JpaTenantReposito
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaTenantUserRepository;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.tenant.JwtTokenService;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -29,15 +30,15 @@ public class AuthController {
         String email = request.get("email");
         String password = request.get("password");
 
-        TenantUserEntity user = userRepository.findByEmail(email)
+        TenantEntity tenant = tenantRepository.findByApiName(request.get("tenant"))
+                .orElseThrow(() -> new OntologyException("Invalid credentials"));
+        TenantUserEntity user = TenantContext.callAs(tenant.getId(), "system:login",
+                        () -> userRepository.findByEmail(email))
                 .orElseThrow(() -> new OntologyException("Invalid credentials"));
 
         if (!passwordEncoder.matches(password, user.getPasswordHash())) {
             throw new OntologyException("Invalid credentials");
         }
-
-        TenantEntity tenant = tenantRepository.findById(user.getTenantId())
-                .orElseThrow(() -> new OntologyException("Tenant not found"));
 
         String token = jwtTokenService.generateToken(
                 user.getEmail(), tenant.getId(), tenant.getApiName(), user.getRole());
@@ -71,12 +72,12 @@ public class AuthController {
                 .build());
 
         // Create owner user
-        TenantUserEntity user = userRepository.save(TenantUserEntity.builder()
-                .tenantId(tenant.getId())
-                .email(email)
-                .passwordHash(passwordEncoder.encode(password))
-                .role("OWNER")
-                .build());
+        TenantUserEntity user = TenantContext.callAs(tenant.getId(), "system:registration",
+                () -> userRepository.save(TenantUserEntity.builder()
+                        .email(email)
+                        .passwordHash(passwordEncoder.encode(password))
+                        .role("OWNER")
+                        .build()));
 
         String token = jwtTokenService.generateToken(
                 user.getEmail(), tenant.getId(), tenant.getApiName(), user.getRole());

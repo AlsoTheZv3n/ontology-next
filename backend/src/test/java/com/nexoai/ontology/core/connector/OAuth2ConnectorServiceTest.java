@@ -72,7 +72,7 @@ class OAuth2ConnectorServiceTest {
 
         tenantId = UUID.randomUUID();
         userId = UUID.randomUUID();
-        TenantContext.setTenantId(tenantId);
+        TenantContext.set(tenantId, "tester@example.com", null);
     }
 
     @AfterEach

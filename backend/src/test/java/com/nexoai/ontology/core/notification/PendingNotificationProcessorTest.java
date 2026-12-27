@@ -1,5 +1,6 @@
 package com.nexoai.ontology.core.notification;
 
+import com.nexoai.ontology.core.tenant.SystemWork;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,7 +29,10 @@ class PendingNotificationProcessorTest {
         jdbc = mock(JdbcTemplate.class);
         dispatcher = mock(NotificationDispatcher.class);
         mapper = new ObjectMapper();
-        processor = new PendingNotificationProcessor(jdbc, dispatcher, mapper);
+        SystemWork systemWork = mock(SystemWork.class);
+        when(systemWork.pendingNotifications(anyInt(), anyInt()))
+                .thenReturn(List.of(new SystemWork.Item(UUID.randomUUID(), UUID.randomUUID())));
+        processor = new PendingNotificationProcessor(systemWork, jdbc, dispatcher, mapper);
         ReflectionTestUtils.setField(processor, "enabled", true);
     }
 

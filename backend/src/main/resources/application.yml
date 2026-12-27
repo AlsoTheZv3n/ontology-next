@@ -4,21 +4,28 @@ spring:
 
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5434/nexo_ontology}
-    username: ${DB_USERNAME:nexo}
-    password: ${DB_PASSWORD:nexo_secret}
+    # Runtime role. Must not bypass row-level security (checked at startup).
+    username: ${DB_USERNAME:nexo_app}
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
+
+  jackson:
+    deserialization:
+      # Optional boolean and number fields may be left out of a request
+      fail-on-null-for-primitives: false
 
   jpa:
     hibernate:
       ddl-auto: validate
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
     open-in-view: false
 
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Owner role, used for migrations only
+    url: ${spring.datasource.url}
+    user: ${DB_MIGRATION_USERNAME:nexo}
+    password: ${DB_MIGRATION_PASSWORD:}
 
   data:
     redis:

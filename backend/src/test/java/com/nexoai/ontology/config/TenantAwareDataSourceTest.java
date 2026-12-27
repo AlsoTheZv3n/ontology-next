@@ -44,7 +44,7 @@ class TenantAwareDataSourceTest {
     @Test
     void borrows_connection_and_sets_tenant_id_when_context_has_tenant() throws Exception {
         UUID tenantId = UUID.randomUUID();
-        TenantContext.setTenantId(tenantId);
+        TenantContext.set(tenantId, "tester@example.com", null);
 
         Connection c = wrapper.getConnection();
 
@@ -65,7 +65,7 @@ class TenantAwareDataSourceTest {
     @Test
     void overloaded_getConnection_with_credentials_also_sets_tenant() throws Exception {
         UUID tenantId = UUID.randomUUID();
-        TenantContext.setTenantId(tenantId);
+        TenantContext.set(tenantId, "tester@example.com", null);
 
         wrapper.getConnection("user", "pw");
 
@@ -75,7 +75,7 @@ class TenantAwareDataSourceTest {
 
     @Test
     void closes_statement_after_setting() throws Exception {
-        TenantContext.setTenantId(UUID.randomUUID());
+        TenantContext.set(UUID.randomUUID(), "tester@example.com", null);
         wrapper.getConnection();
         // try-with-resources in applyTenantContext ensures Statement.close()
         verify(statement).close();

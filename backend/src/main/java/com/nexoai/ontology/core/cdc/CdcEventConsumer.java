@@ -7,6 +7,8 @@ import com.nexoai.ontology.adapters.out.persistence.repository.JpaDataSourceRepo
 import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import com.nexoai.ontology.config.websocket.WebSocketPublisher;
 import com.nexoai.ontology.core.lineage.LineageService;
+import com.nexoai.ontology.core.tenant.SystemWork;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -38,6 +40,7 @@ public class CdcEventConsumer {
     private final ConflictResolutionService conflictResolution;
     private final WebSocketPublisher wsPublisher;
     private final JdbcTemplate jdbcTemplate;
+    private final SystemWork systemWork;
     private final JpaDataSourceRepository dataSourceRepository;
     private final JpaOntologyObjectRepository objectRepository;
     private final MeterRegistry meterRegistry;
@@ -81,7 +84,13 @@ public class CdcEventConsumer {
         long tsMs = parseLong(values.get("ts_ms"));
         JsonNode payload = objectMapper.readTree(data);
 
-        processEvent(operation, sourceTable, payload, tsMs);
+        var owners = systemWork.dataSourcesForTable(sourceTable);
+        if (owners.size() != 1) {
+            throw new IllegalStateException("Table '" + sourceTable + "' maps to " + owners.size()
+                    + " active data sources, expected exactly one");
+        }
+        TenantContext.runAs(owners.getFirst().tenantId(), "system:cdc",
+                () -> processEvent(operation, sourceTable, payload, tsMs));
     }
 
     /**

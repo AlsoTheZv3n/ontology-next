@@ -1,5 +1,8 @@
 package com.nexoai.ontology.core.lineage;
 
+import com.nexoai.ontology.core.tenant.SystemWork;
+import java.util.List;
+import java.util.UUID;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +23,9 @@ class LineageRetentionJobTest {
     void setUp() {
         jdbc = mock(JdbcTemplate.class);
         meterRegistry = new SimpleMeterRegistry();
-        job = new LineageRetentionJob(jdbc, meterRegistry);
+        SystemWork systemWork = mock(SystemWork.class);
+        when(systemWork.activeTenants()).thenReturn(List.of(UUID.randomUUID()));
+        job = new LineageRetentionJob(systemWork, jdbc, meterRegistry);
         ReflectionTestUtils.setField(job, "retentionDays", 365);
         ReflectionTestUtils.setField(job, "enabled", true);
     }

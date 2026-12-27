@@ -54,6 +54,7 @@ class CdcEventConsumerTest {
                 mock(ConflictResolutionService.class),
                 wsPublisher,
                 mock(JdbcTemplate.class),
+                mock(com.nexoai.ontology.core.tenant.SystemWork.class),
                 dataSourceRepo,
                 objectRepo,
                 meterRegistry,

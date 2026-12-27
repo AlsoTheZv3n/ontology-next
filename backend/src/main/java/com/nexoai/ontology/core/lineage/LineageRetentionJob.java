@@ -3,9 +3,13 @@ package com.nexoai.ontology.core.lineage;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import com.nexoai.ontology.core.tenant.SystemWork;
+import com.nexoai.ontology.core.tenant.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+
+import java.util.UUID;
 
 /**
  * Prunes {@code property_lineage} rows older than nexo.lineage.retention-days.
@@ -25,6 +29,7 @@ public class LineageRetentionJob {
 
     private static final int BATCH_SIZE = 5_000;
 
+    private final SystemWork systemWork;
     private final JdbcTemplate jdbc;
     private final MeterRegistry meterRegistry;
 
@@ -34,14 +39,10 @@ public class LineageRetentionJob {
     @Value("${nexo.lineage.retention.enabled:true}")
     private boolean enabled;
 
-    public LineageRetentionJob(JdbcTemplate jdbc, MeterRegistry meterRegistry) {
+    public LineageRetentionJob(SystemWork systemWork, JdbcTemplate jdbc, MeterRegistry meterRegistry) {
+        this.systemWork = systemWork;
         this.jdbc = jdbc;
         this.meterRegistry = meterRegistry;
-        if (meterRegistry != null) {
-            meterRegistry.gauge("nexo.lineage.rows.total",
-                    this,
-                    j -> j.currentRowCount().doubleValue());
-        }
     }
 
     @Scheduled(cron = "${nexo.lineage.retention.cron:0 0 3 * * *}")
@@ -53,17 +54,9 @@ public class LineageRetentionJob {
         }
         try {
             long totalDeleted = 0;
-            int lastBatch;
-            do {
-                lastBatch = jdbc.update("""
-                        DELETE FROM property_lineage
-                         WHERE ctid IN (
-                             SELECT ctid FROM property_lineage
-                              WHERE changed_at < NOW() - make_interval(days => ?)
-                              LIMIT ?)
-                        """, retentionDays, BATCH_SIZE);
-                totalDeleted += lastBatch;
-            } while (lastBatch == BATCH_SIZE);
+            for (UUID tenant : systemWork.activeTenants()) {
+                totalDeleted += TenantContext.callAs(tenant, "system:retention", this::purgeCurrentTenant);
+            }
             if (meterRegistry != null && totalDeleted > 0) {
                 meterRegistry.counter("nexo.lineage.retention.deleted").increment(totalDeleted);
             }
@@ -74,13 +67,19 @@ public class LineageRetentionJob {
         }
     }
 
-    /** Exposed for the gauge callback. Swallowed errors return 0 so the gauge doesn't crash. */
-    Long currentRowCount() {
-        try {
-            Long n = jdbc.queryForObject("SELECT COUNT(*) FROM property_lineage", Long.class);
-            return n == null ? 0L : n;
-        } catch (Exception e) {
-            return 0L;
-        }
+    private long purgeCurrentTenant() {
+        long deleted = 0;
+        int lastBatch;
+        do {
+            lastBatch = jdbc.update("""
+                    DELETE FROM property_lineage
+                     WHERE id IN (
+                         SELECT id FROM property_lineage
+                          WHERE changed_at < NOW() - make_interval(days => ?)
+                          LIMIT ?)
+                    """, retentionDays, BATCH_SIZE);
+            deleted += lastBatch;
+        } while (lastBatch == BATCH_SIZE);
+        return deleted;
     }
 }

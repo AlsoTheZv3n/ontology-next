@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.out.persistence.entity;
 
+import org.hibernate.annotations.TenantId;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -24,7 +25,8 @@ public class ObjectHistoryEntity {
     @Column(name = "object_id", nullable = false)
     private UUID objectId;
 
-    @Column(name = "tenant_id")
+    @TenantId
+    @Column(name = "tenant_id", nullable = false, updatable = false)
     private UUID tenantId;
 
     @Column(name = "schema_version", nullable = false)

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.out.persistence.entity;
 
+import org.hibernate.annotations.TenantId;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -18,6 +19,10 @@ public class SyncResultLogEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
+
+    @TenantId
+    @Column(name = "tenant_id", nullable = false, updatable = false)
+    private UUID tenantId;
 
     @Column(name = "data_source_id", nullable = false)
     private UUID dataSourceId;
