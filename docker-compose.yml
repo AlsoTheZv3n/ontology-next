@@ -1,96 +1,125 @@
+# Settings come from .env, see .env.example. Only the user interface is meant to be reached from outside;
+# put a reverse proxy with TLS in front of it.
+#
+#   docker compose up -d                     Postgres, Redis, backend, frontend
+#   docker compose --profile n8n up -d       with n8n
+#   docker compose --profile cdc up -d       with Debezium, see docs/connectors.md
+
+name: nexo-ontology
+
 services:
   postgres:
-    image: pgvector/pgvector:pg16
-    container_name: nexo-postgres
+    image: pgvector/pgvector:0.8.7-pg16
+    restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-nexo_ontology}
+      # Owns the schema and runs the migrations
       POSTGRES_USER: ${POSTGRES_USER:-nexo}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Of the role nexo_app, which the application uses and which cannot bypass row-level security
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
     ports:
-      - "5434:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5434}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nexo"]
-      interval: 10s
+      # Over TCP: during the first start, the server that runs init.sh listens on the socket only
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
       timeout: 5s
-      retries: 5
-
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: nexo-backend
-    ports:
-      - "${SERVER_PORT:-8081}:8081"
-    environment:
-      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-nexo_ontology}
-      DB_USERNAME: ${POSTGRES_USER:-nexo}
-      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-changeme}
-      REDIS_HOST: redis
-      CDC_ENABLED: ${CDC_ENABLED:-false}
-    depends_on:
-      postgres:
-        condition: service_healthy
-
-  n8n:
-    image: n8nio/n8n:latest
-    container_name: nexo-n8n
-    ports:
-      - "5678:5678"
-    environment:
-      N8N_BASIC_AUTH_ACTIVE: "true"
-      N8N_BASIC_AUTH_USER: ${N8N_BASIC_AUTH_USER:-admin}
-      N8N_BASIC_AUTH_PASSWORD: ${N8N_BASIC_AUTH_PASSWORD:?Set N8N_BASIC_AUTH_PASSWORD in .env}
-      NEXO_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-changeme}
-      N8N_HOST: localhost
-      WEBHOOK_URL: http://localhost:5678
-    volumes:
-      - n8n_data:/home/node/.n8n
-    depends_on:
-      postgres:
-        condition: service_healthy
+      retries: 12
 
   redis:
-    image: redis:7-alpine
-    container_name: nexo-redis
+    image: redis:7.4.12-alpine
+    restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    # The password is read from the environment, so that it does not show up in the list of processes
+    command: ["sh", "-c", "printf 'appendonly yes\\nrequirepass \"%s\"\\n' \"$$REDIS_PASSWORD\" | exec redis-server -"]
     ports:
-      - "6379:6379"
-    command: redis-server --appendonly yes
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 12
 
-  debezium:
-    image: debezium/server:2.5
-    container_name: nexo-debezium
-    ports:
-      - "8083:8083"
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    # Everything in .env; what follows below depends on the container network
+    env_file: .env
     environment:
-      DEBEZIUM_SOURCE_CONNECTOR_CLASS: io.debezium.connector.postgresql.PostgresConnector
-      DEBEZIUM_SOURCE_DATABASE_HOSTNAME: ${CUSTOMER_DB_HOST:-localhost}
-      DEBEZIUM_SOURCE_DATABASE_PORT: "5432"
-      DEBEZIUM_SOURCE_DATABASE_USER: ${CUSTOMER_DB_USER:-nexo}
-      DEBEZIUM_SOURCE_DATABASE_PASSWORD: ${CUSTOMER_DB_PASSWORD:-nexo_secret}
-      DEBEZIUM_SOURCE_DATABASE_DBNAME: ${CUSTOMER_DB_NAME:-nexo_ontology}
-      DEBEZIUM_SOURCE_PLUGIN_NAME: pgoutput
-      DEBEZIUM_SINK_TYPE: redis
-      DEBEZIUM_SINK_REDIS_ADDRESS: redis:6379
-      DEBEZIUM_SINK_REDIS_KEY: "ontology:cdc"
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-nexo_ontology}
+      DB_USERNAME: nexo_app
+      DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      DB_MIGRATION_USERNAME: ${POSTGRES_USER:-nexo}
+      DB_MIGRATION_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      SERVER_PORT: 8081
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      NEXO_ENCRYPTION_KEY: ${NEXO_ENCRYPTION_KEY:?Set NEXO_ENCRYPTION_KEY in .env}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3005}
+      N8N_CALLBACK_URL: http://backend:8081
+      # The frontend passes on the address of the client
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+    ports:
+      - "127.0.0.1:${SERVER_PORT:-8081}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-3005}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  n8n:
+    image: n8nio/n8n:2.50.20
+    profiles: [n8n]
+    restart: unless-stopped
+    environment:
+      N8N_HOST: localhost
+      WEBHOOK_URL: http://localhost:${N8N_PORT:-5678}
+    ports:
+      - "127.0.0.1:${N8N_PORT:-5678}:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  # Reads the changes of the database SOURCE_DB_* into the Redis stream of the backend (CDC_ENABLED=true)
+  debezium:
+    image: quay.io/debezium/server:3.7.1.Final
+    profiles: [cdc]
+    restart: unless-stopped
+    environment:
+      REDIS_ADDRESS: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      SOURCE_DB_HOST: ${SOURCE_DB_HOST:-}
+      SOURCE_DB_PORT: ${SOURCE_DB_PORT:-5432}
+      SOURCE_DB_USER: ${SOURCE_DB_USER:-}
+      SOURCE_DB_PASSWORD: ${SOURCE_DB_PASSWORD:-}
+      SOURCE_DB_NAME: ${SOURCE_DB_NAME:-}
+      CDC_TABLES: ${CDC_TABLES:-}
+      CDC_CHANNEL: ${CDC_CHANNEL:-}
+      CDC_SLOT: ${CDC_SLOT:-nexo_cdc}
+      CDC_STREAM: ${CDC_STREAM:-ontology:cdc}
+    volumes:
+      - ./docker/cdc/debezium.properties:/debezium/config/application.properties:ro
     depends_on:
       redis:
         condition: service_healthy
-    profiles:
-      - cdc
 
 volumes:
   postgres_data:
-  n8n_data:
   redis_data:
+  n8n_data:

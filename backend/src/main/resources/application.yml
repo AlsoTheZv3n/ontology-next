@@ -56,6 +56,7 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
       timeout: 2000ms
       connect-timeout: 1000ms
       repositories:
@@ -80,6 +81,10 @@ management:
     web:
       exposure:
         include: health,info,prometheus,metrics
+  health:
+    mail:
+      # E-mail is optional, and deliveries are repeated; an instance is healthy without it
+      enabled: false
   metrics:
     tags:
       application: nexo-ontology
