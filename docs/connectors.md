@@ -129,3 +129,29 @@ holds its configuration, the compose profile `cdc` runs it.
 Events are applied in their order by one instance at a time. What cannot be applied is kept
 (`GET /api/v1/cdc/dlq`) and can be repeated or discarded. Events of an unassigned channel go to the stream
 `ontology:cdc:unrouted`.
+
+## Connected accounts (OAuth 2)
+
+Services such as HubSpot do not give out a fixed token. A person connects their account once, and the data
+sources use the connection: `"oauthConnectionId": "…"` in the configuration of a `REST_API` source.
+
+1. The operator registers the platform at the service, with the redirect address
+   `<PUBLIC_URL>/api/v1/oauth/callback`, and enters the result once for all workspaces:
+
+   ```
+   PUT /api/admin/oauth-clients/hubspot   {"clientId": "…", "clientSecret": "…"}
+   ```
+
+   Other services also need `authUrl`, `tokenUrl`, `scopes` and `apiOrigins`, the servers that may receive a token.
+2. `POST /api/v1/connections/authorize` with `{"service": "hubspot"}` returns the address of the consent page. After the
+   consent the browser ends at `/connectors?connected=<id>`, or `?connectionError=denied|expired|failed`. It has to be the
+   browser that started, within ten minutes.
+3. `GET /api/v1/connector-catalog/hubspot` contains a `preset` for the configuration of the source.
+
+Tokens are stored encrypted and renewed a minute before they expire, by one request at a time. If the service no longer
+accepts the renewal, the connection gets the status `NEEDS_AUTHORIZATION`, loads fail with this reason, and the people who
+manage connectors are notified. Calling `authorize` with the `connectionId` as well renews the consent; the data sources stay
+as they are.
+
+Deleting a connection deletes the tokens here. To withdraw the consent as well, remove the application in the settings of
+the service.

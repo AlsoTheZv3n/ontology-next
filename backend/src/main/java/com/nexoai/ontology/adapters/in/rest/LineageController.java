@@ -1,13 +1,14 @@
 package com.nexoai.ontology.adapters.in.rest;
 
-import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.core.lineage.LineageService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -15,18 +16,17 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class LineageController {
 
-    private final LineageService lineageService;
+    private final LineageService lineage;
 
     @GetMapping("/{objectId}")
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<List<Map<String, Object>>> getObjectLineage(@PathVariable UUID objectId) {
-        return ResponseEntity.ok(lineageService.getObjectLineage(objectId));
+    public List<LineageService.Entry> object(@PathVariable UUID objectId) {
+        return lineage.of(objectId, null);
     }
 
     @GetMapping("/{objectId}/{propertyName}")
     @PreAuthorize("hasAuthority('objects:read')")
-    public ResponseEntity<List<Map<String, Object>>> getPropertyLineage(@PathVariable UUID objectId,
-                                                                         @PathVariable String propertyName) {
-        return ResponseEntity.ok(lineageService.getPropertyLineage(objectId, propertyName));
+    public List<LineageService.Entry> property(@PathVariable UUID objectId, @PathVariable String propertyName) {
+        return lineage.of(objectId, propertyName);
     }
 }

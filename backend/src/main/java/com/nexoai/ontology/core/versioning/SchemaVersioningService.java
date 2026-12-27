@@ -3,14 +3,16 @@ package com.nexoai.ontology.core.versioning;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.adapters.out.persistence.entity.SchemaVersionEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.*;
+import com.nexoai.ontology.adapters.out.persistence.repository.JpaSchemaVersionRepository;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.*;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -41,28 +43,13 @@ public class SchemaVersioningService {
                 .build());
     }
 
-    /**
-     * Get all schema versions for an object type.
-     */
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> getSchemaVersions(UUID objectTypeId) {
-        return versionRepository.findByObjectTypeIdOrderByVersionDesc(objectTypeId).stream()
-                .map(v -> {
-                    Map<String, Object> map = new LinkedHashMap<>();
-                    map.put("version", v.getVersion());
-                    map.put("schemaSnapshot", parseJson(v.getSchemaSnapshot()));
-                    map.put("changeSummary", v.getChangeSummary() != null ? v.getChangeSummary() : "");
-                    map.put("isBreaking", v.isBreaking());
-                    map.put("createdAt", v.getCreatedAt());
-                    map.put("createdBy", v.getCreatedBy() != null ? v.getCreatedBy() : "system");
-                    return map;
-                })
-                .toList();
-    }
+    public record Version(int version, JsonNode schemaSnapshot, String changeSummary, boolean isBreaking, Instant createdAt, String createdBy) {}
 
-    private JsonNode parseJson(String json) {
-        if (json == null) return objectMapper.createObjectNode();
-        try { return objectMapper.readTree(json); }
-        catch (Exception e) { return objectMapper.createObjectNode(); }
+    /** All versions of an object type, the newest first. */
+    @Transactional(readOnly = true)
+    public List<Version> versions(UUID objectTypeId) {
+        return versionRepository.findByObjectTypeIdOrderByVersionDesc(objectTypeId).stream().map(v -> new Version(v.getVersion(),
+                objectMapper.readTree(v.getSchemaSnapshot() == null ? "{}" : v.getSchemaSnapshot()), v.getChangeSummary() == null ? "" : v.getChangeSummary(),
+                v.isBreaking(), v.getCreatedAt(), v.getCreatedBy() == null ? "system" : v.getCreatedBy())).toList();
     }
 }

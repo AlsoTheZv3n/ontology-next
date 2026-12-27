@@ -1,23 +1,27 @@
 package com.nexoai.ontology.core.audit;
 
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.opencsv.CSVWriterBuilder;
+import com.opencsv.ICSVWriter;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import tools.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.io.Writer;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class AuditEventService {
 
     private final JdbcTemplate jdbcTemplate;
@@ -41,60 +45,60 @@ public class AuditEventService {
                 ? attributes.getRequest().getRemoteAddr() : null;
     }
 
-    public List<Map<String, Object>> query(UUID tenantId, String category,
-                                            OffsetDateTime from, OffsetDateTime to, int limit) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT * FROM audit_events WHERE tenant_id = ?::uuid");
-        var params = new java.util.ArrayList<Object>();
-        params.add(tenantId.toString());
+    /** Every condition can be null. */
+    public record Filter(String category, String actor, UUID resourceId, OffsetDateTime from, OffsetDateTime to) {}
 
-        if (category != null && !category.isBlank()) {
-            sql.append(" AND category = ?");
-            params.add(category);
-        }
-        if (from != null) {
-            sql.append(" AND created_at >= ?");
-            params.add(java.sql.Timestamp.from(from.toInstant()));
-        }
-        if (to != null) {
-            sql.append(" AND created_at <= ?");
-            params.add(java.sql.Timestamp.from(to.toInstant()));
-        }
-        sql.append(" ORDER BY created_at DESC LIMIT ?");
-        params.add(Math.min(limit, 1000));
-
-        return jdbcTemplate.queryForList(sql.toString(), params.toArray());
+    @Transactional(readOnly = true)
+    public List<AuditEvent> query(Filter filter, int limit) {
+        List<Object> arguments = new ArrayList<>();
+        String sql = select(filter, arguments) + " LIMIT ?";
+        arguments.add(Math.clamp(limit, 1, 1000));
+        return jdbcTemplate.query(sql, this::event, arguments.toArray());
     }
 
-    public String exportCsv(UUID tenantId, OffsetDateTime from, OffsetDateTime to) {
-        List<Map<String, Object>> events = query(tenantId, null, from, to, 10000);
-
-        StringBuilder csv = new StringBuilder();
-        csv.append("id,tenant_id,category,event_type,actor,resource_type,resource_id,details,ip_address,created_at\n");
-
-        for (Map<String, Object> event : events) {
-            csv.append(csvValue(event.get("id")))
-               .append(",").append(csvValue(event.get("tenant_id")))
-               .append(",").append(csvValue(event.get("category")))
-               .append(",").append(csvValue(event.get("event_type")))
-               .append(",").append(csvValue(event.get("actor")))
-               .append(",").append(csvValue(event.get("resource_type")))
-               .append(",").append(csvValue(event.get("resource_id")))
-               .append(",").append(csvValue(event.get("details")))
-               .append(",").append(csvValue(event.get("ip_address")))
-               .append(",").append(csvValue(event.get("created_at")))
-               .append("\n");
-        }
-
-        return csv.toString();
+    /** Writes the events row by row, however many there are. */
+    @Transactional(readOnly = true)
+    public void exportCsv(Filter filter, Writer out) {
+        List<Object> arguments = new ArrayList<>();
+        String sql = select(filter, arguments);
+        JdbcTemplate portions = new JdbcTemplate(jdbcTemplate.getDataSource());
+        portions.setFetchSize(500);   // inside a transaction, the driver then reads in portions
+        ICSVWriter csv = new CSVWriterBuilder(out).build();
+        csv.writeNext(new String[]{"id", "createdAt", "category", "type", "actor", "resourceType", "resourceId", "details", "ipAddress"}, false);
+        portions.query(sql, rs -> {
+            AuditEvent e = event(rs, 0);
+            csv.writeNext(new String[]{e.id().toString(), e.createdAt().toString(), cell(e.category()), cell(e.type()), cell(e.actor()), cell(e.resourceType()),
+                    e.resourceId() == null ? "" : e.resourceId().toString(), cell(e.details().toString()), cell(e.ipAddress())}, false);
+        }, arguments.toArray());
+        csv.flushQuietly();
     }
 
-    private String csvValue(Object value) {
-        if (value == null) return "";
-        String str = value.toString();
-        if (str.contains(",") || str.contains("\"") || str.contains("\n")) {
-            return "\"" + str.replace("\"", "\"\"") + "\"";
-        }
-        return str;
+    /** Spreadsheets execute a cell that starts like a formula. */
+    static String cell(String text) {
+        if (text == null) return "";
+        return !text.isEmpty() && "=+-@\t\r".indexOf(text.charAt(0)) >= 0 ? "'" + text : text;
+    }
+
+    private static String select(Filter filter, List<Object> arguments) {
+        StringBuilder sql = new StringBuilder("SELECT * FROM audit_events WHERE TRUE");
+        condition(sql, arguments, " AND category = ?", filter.category());
+        condition(sql, arguments, " AND actor = ?", filter.actor());
+        condition(sql, arguments, " AND resource_id = ?", filter.resourceId());
+        condition(sql, arguments, " AND created_at >= ?", filter.from());
+        condition(sql, arguments, " AND created_at < ?", filter.to());
+        return sql.append(" ORDER BY created_at DESC, id").toString();
+    }
+
+    private static void condition(StringBuilder sql, List<Object> arguments, String condition, Object value) {
+        if (value == null || value.equals("")) return;
+        sql.append(condition);
+        arguments.add(value);
+    }
+
+    private AuditEvent event(ResultSet rs, int row) throws SQLException {
+        String details = rs.getString("details");
+        return new AuditEvent(rs.getObject("id", UUID.class), rs.getString("category"), rs.getString("event_type"), rs.getString("actor"),
+                rs.getString("resource_type"), rs.getObject("resource_id", UUID.class), mapper.readTree(details == null ? "{}" : details),
+                rs.getString("ip_address"), rs.getObject("created_at", OffsetDateTime.class).toInstant());
     }
 }

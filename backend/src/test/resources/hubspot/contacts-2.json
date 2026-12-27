@@ -1,0 +1,14 @@
+{
+  "results": [
+    {
+      "id": "207",
+      "properties": {
+        "createdate": "2026-05-20T13:44:09.313Z", "email": null, "firstname": "Nina",
+        "hs_object_id": "207", "lastmodifieddate": "2026-05-20T13:44:11.700Z", "lastname": "Graf"
+      },
+      "createdAt": "2026-05-20T13:44:09.313Z",
+      "updatedAt": "2026-05-20T13:44:11.700Z",
+      "archived": false
+    }
+  ]
+}

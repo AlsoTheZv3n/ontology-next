@@ -44,6 +44,9 @@ public class AdminController {
 
     public record ChangeStatus(@NotNull Boolean active) {}
 
+    /** @param events what the plan limits per month, since the beginning of this month */
+    public record WorkspaceUsage(TenantService.Tenant tenant, TenantService.Usage current, Map<String, Long> events) {}
+
     @PostMapping("/api/platform/auth/login")
     @PreAuthorize("permitAll()")
     public PlatformService.PlatformSession login(@Valid @RequestBody PlatformLogin body, HttpServletRequest request) {
@@ -65,10 +68,9 @@ public class AdminController {
 
     @GetMapping("/api/admin/tenants/{id}/usage")
     @PreAuthorize(PLATFORM)
-    public Map<String, Object> usage(@PathVariable UUID id) {
-        TenantService.Tenant tenant = tenants.byId(id);
-        return Map.of("tenant", tenant, "current", tenants.usage(id),
-                "events", TenantContext.callAs(id, "system:usage", () -> metering.getUsageSummary(id)));
+    public WorkspaceUsage usage(@PathVariable UUID id) {
+        return new WorkspaceUsage(tenants.byId(id), tenants.usage(id),
+                TenantContext.callAs(id, "system:usage", () -> metering.thisMonth(id)).events());
     }
 
     @PutMapping("/api/admin/tenants/{id}/plan")

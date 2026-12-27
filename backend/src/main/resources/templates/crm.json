@@ -1,0 +1,95 @@
+{
+  "id": "crm",
+  "version": 1,
+  "name": "CRM",
+  "description": "Companies and the people who work there",
+  "category": "CRM",
+  "icon": "building",
+  "schema": {
+    "objectTypes": [
+      {
+        "apiName": "Company",
+        "displayName": "Company",
+        "description": "A customer, supplier or partner",
+        "icon": "building",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Legal or usual name"
+          },
+          {
+            "apiName": "industry",
+            "displayName": "Industry",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "website",
+            "displayName": "Website",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "revenue",
+            "displayName": "Revenue",
+            "dataType": "DECIMAL",
+            "description": "Revenue of the last business year"
+          },
+          {
+            "apiName": "employees",
+            "displayName": "Employees",
+            "dataType": "INTEGER",
+            "description": "Number of employees"
+          }
+        ]
+      },
+      {
+        "apiName": "Contact",
+        "displayName": "Contact",
+        "description": "A person at a company",
+        "icon": "user",
+        "properties": [
+          {
+            "apiName": "firstName",
+            "displayName": "First name",
+            "dataType": "STRING",
+            "isRequired": true
+          },
+          {
+            "apiName": "lastName",
+            "displayName": "Last name",
+            "dataType": "STRING",
+            "isRequired": true
+          },
+          {
+            "apiName": "email",
+            "displayName": "E-mail",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "phone",
+            "displayName": "Phone",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "position",
+            "displayName": "Position",
+            "dataType": "STRING",
+            "description": "Role in the company"
+          }
+        ]
+      }
+    ],
+    "linkTypes": [
+      {
+        "apiName": "works_at",
+        "displayName": "works at",
+        "sourceType": "Contact",
+        "targetType": "Company",
+        "cardinality": "MANY_TO_ONE",
+        "description": "The company a contact belongs to"
+      }
+    ]
+  }
+}

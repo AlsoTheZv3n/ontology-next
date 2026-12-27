@@ -23,7 +23,7 @@ class TenantIsolationIT extends IntegrationTest {
 
     /** Tables without tenant data: catalogues, platform configuration and Flyway's own table. */
     private static final List<String> SHARED_TABLES = List.of("tenants", "plans", "connector_catalog",
-            "object_type_templates", "connector_oauth_clients", "platform_users", "flyway_schema_history");
+            "connector_oauth_clients", "platform_users", "flyway_schema_history");
 
     @Autowired
     SystemWork systemWork;

@@ -49,7 +49,23 @@ class ArchitectureTest {
         assertThat(filesMatching("import (org\\.springframework\\.web\\.(client|reactive)|java\\.net\\.(Http)?URLConnection|java\\.sql\\.DriverManager)"))
                 .isEmpty();
         assertThat(filesMatching("java\\.net\\.http\\.HttpClient")).allMatch(name -> List.of("HttpClientConfig.java",
-                "LlmHttp.java", "LlmGateway.java", "AnthropicProvider.java", "OpenAiProvider.java", "OllamaProvider.java",
-                "OAuth2ConnectorService.java").contains(name));
+                "LlmHttp.java", "LlmGateway.java", "AnthropicProvider.java", "OpenAiProvider.java", "OllamaProvider.java")
+                .contains(name));
+    }
+
+    @Test
+    void no_exception_disappears_without_a_word() throws IOException {
+        // A statement, or at least a comment that says why nothing has to be done
+        assertThat(filesMatching("catch\\s*\\([^)]*\\)\\s*\\{\\s*}")).isEmpty();
+    }
+
+    @Test
+    void endpoints_have_typed_requests_and_responses() throws IOException {
+        Pattern untyped = Pattern.compile("(@RequestBody|public)[^;{]*Map<String, ?(Object|\\?)");
+        try (Stream<Path> files = Files.walk(SOURCES.resolve("adapters/in/rest"))) {
+            for (Path file : files.filter(f -> f.toString().endsWith("Controller.java")).toList()) {
+                assertThat(untyped.matcher(Files.readString(file)).find()).as(file.getFileName().toString()).isFalse();
+            }
+        }
     }
 }

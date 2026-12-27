@@ -5,6 +5,7 @@ import com.nexoai.ontology.core.connector.ConnectorException;
 import com.nexoai.ontology.core.connector.ConnectorType;
 import com.nexoai.ontology.core.connector.DataSourceConnector;
 import com.nexoai.ontology.core.connector.SourceRow;
+import com.nexoai.ontology.core.connector.oauth.OAuthConnections;
 import com.nexoai.ontology.core.net.OutboundHttp;
 import com.nexoai.ontology.core.net.OutboundPolicy;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,7 +35,7 @@ import java.util.regex.Pattern;
  * Reads lists of JSON objects from an HTTP API.
  *
  * <pre>{"url": "https://api.example.com/customers", "dataPath": "$.data", "idField": "id",
- *  "authToken": "…"  (or "username" and "password", or "headers": {"X-Api-Key": "…"}),
+ *  "authToken": "…"  (or "username" and "password", "headers": {"X-Api-Key": "…"}, or "oauthConnectionId"),
  *  "pagination": {"type": "CURSOR", "param": "after", "cursorPath": "$.paging.next.after"},
  *  "incremental": {"param": "updated_since", "field": "updated_at"}}</pre>
  *
@@ -65,6 +67,7 @@ class RestApiConnector implements DataSourceConnector {
     private final OutboundHttp http;
     private final OutboundPolicy policy;
     private final ObjectMapper mapper;
+    private final OAuthConnections connections;
 
     @Override
     public ConnectorType type() {
@@ -79,6 +82,11 @@ class RestApiConnector implements DataSourceConnector {
     @Override
     public void validate(ConnectorConfig config) {
         policy.check(uri(config.required("url")).getHost());
+        UUID connection = connection(config);
+        if (connection != null) {
+            if (config.text("authToken") != null || config.text("username") != null) throw ConnectorConfig.invalid("Use either oauthConnectionId or other credentials");
+            connections.check(connection, config.required("url"));
+        }
         if (config.names("idField").isEmpty()) throw ConnectorConfig.invalid("idField is required: a field with a stable id");
         path(config.text("dataPath", "$"));
         ConnectorConfig paging = config.section("pagination");
@@ -145,6 +153,7 @@ class RestApiConnector implements DataSourceConnector {
         Paging kind = paging(paging);
         String cursorField = incremental.text("field");
         Map<String, String> headers = headers(config);
+        UUID connection = connection(config);
         Duration timeout = Duration.ofSeconds(config.number("timeoutSeconds", 30, 1, 120));
         int size = paging.number("size", 100, 1, 10_000);
 
@@ -159,7 +168,7 @@ class RestApiConnector implements DataSourceConnector {
         String previous = null;
         for (int page = 0; url != null; page++) {
             if (page >= MAX_PAGES) throw new ConnectorException("The API returned more than " + MAX_PAGES + " pages");
-            OutboundHttp.Response response = get(url, headers, timeout);
+            OutboundHttp.Response response = get(url, headers, connection, timeout);
             JsonNode body = parse(response.body());
             List<JsonNode> items = items(body, dataPath);
             for (JsonNode item : items) {
@@ -197,10 +206,18 @@ class RestApiConnector implements DataSourceConnector {
     }
 
     /** Waits as long as the API asks for when it is overloaded. */
-    private OutboundHttp.Response get(String url, Map<String, String> headers, Duration timeout) {
+    private OutboundHttp.Response get(String url, Map<String, String> headers, UUID connection, Duration timeout) {
+        String refused = null;
         for (int attempt = 1; ; attempt++) {
+            // Asked for every page, because a load can take longer than a token is valid
+            String token = connection == null ? null : connections.accessToken(connection, refused);
+            if (token != null) headers.put("Authorization", "Bearer " + token);
             OutboundHttp.Response response = http.get(url, headers, timeout, MAX_BYTES);
             if (response.ok()) return response;
+            if (response.status() == 401 && token != null && refused == null) {
+                refused = token;
+                continue;
+            }
             boolean overloaded = response.status() == 429 || response.status() == 503;
             Duration pause = pause(response.headers().get("Retry-After"), attempt);
             if (!overloaded || attempt == MAX_ATTEMPTS || pause.compareTo(MAX_PAUSE) > 0) {
@@ -222,6 +239,15 @@ class RestApiConnector implements DataSourceConnector {
             // a date; the own rhythm is good enough
         }
         return Duration.ofSeconds(1L << attempt);
+    }
+
+    private static UUID connection(ConnectorConfig config) {
+        String id = config.text("oauthConnectionId");
+        try {
+            return id == null ? null : UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            throw ConnectorConfig.invalid("oauthConnectionId is not an id");
+        }
     }
 
     private static Map<String, String> headers(ConnectorConfig config) {

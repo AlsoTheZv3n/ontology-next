@@ -23,7 +23,6 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /** Users, invitations and the workspace of the caller. */
@@ -40,6 +39,8 @@ public class UserController {
 
     /** Fields that are absent stay as they are. */
     public record UpdateUser(Role role, Boolean active) {}
+
+    public record Workspace(TenantService.Tenant tenant, TenantService.Usage usage) {}
 
     @GetMapping("/api/v1/users")
     @PreAuthorize(MANAGE_USERS)
@@ -86,8 +87,8 @@ public class UserController {
     /** Own workspace with plan limits and current usage. */
     @GetMapping("/api/v1/tenant")
     @PreAuthorize("hasAuthority('schema:read')")
-    public Map<String, Object> tenant() {
+    public Workspace tenant() {
         UUID id = TenantContext.getTenantId();
-        return Map.of("tenant", tenants.byId(id), "usage", tenants.usage(id));
+        return new Workspace(tenants.byId(id), tenants.usage(id));
     }
 }

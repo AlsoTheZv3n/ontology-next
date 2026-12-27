@@ -11,7 +11,6 @@ import org.springframework.stereotype.Controller;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @Controller
@@ -24,8 +23,8 @@ public class VersioningQueryResolver {
 
     @QueryMapping
     @PreAuthorize("hasAuthority('schema:read')")
-    public List<Map<String, Object>> getSchemaVersions(@Argument String objectTypeApiName) {
-        return versions.getSchemaVersions(schema.type(objectTypeApiName).id());
+    public List<SchemaVersioningService.Version> getSchemaVersions(@Argument String objectTypeApiName) {
+        return versions.versions(schema.type(objectTypeApiName).id());
     }
 
     @QueryMapping

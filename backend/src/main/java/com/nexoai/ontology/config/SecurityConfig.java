@@ -1,5 +1,6 @@
 package com.nexoai.ontology.config;
 
+import com.nexoai.ontology.core.connector.oauth.OAuthConnections;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.security.BearerTokenFilter;
 import com.nexoai.ontology.core.security.Permission;
@@ -60,6 +61,8 @@ public class SecurityConfig {
                 auth.requestMatchers("/actuator/health/**", "/actuator/info").permitAll();
                 // The token in the path is signed and expires (DownloadLinks)
                 auth.requestMatchers(HttpMethod.GET, "/api/v1/downloads/**").permitAll();
+                // State and cookie show that the consent was started here (OAuthConnections)
+                auth.requestMatchers(HttpMethod.GET, OAuthConnections.CALLBACK).permitAll();
                 // The handshake is authenticated with a ticket (WebSocketTicketInterceptor)
                 auth.requestMatchers("/ws/**").permitAll();
                 if (dev) auth.requestMatchers("/graphiql/**").permitAll();

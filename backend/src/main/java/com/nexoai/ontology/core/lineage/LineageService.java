@@ -1,122 +1,41 @@
 package com.nexoai.ontology.core.lineage;
 
-import tools.jackson.databind.JsonNode;
+import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
-import java.util.ArrayList;
-import java.util.Iterator;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
+/** Where the values of an object came from. ChangeRecorder writes the entries, together with every change. */
 @Service
 @RequiredArgsConstructor
-@Slf4j
+@Transactional(readOnly = true)
 public class LineageService {
 
-    private final JdbcTemplate jdbcTemplate;
-
-    /** Where a property change came from. Maps to property_lineage.source_type. */
+    /** Kinds of origin; the column source_type. */
     public enum SourceType { USER, CONNECTOR, ACTION, AGENT, CDC, MIGRATION, SYSTEM }
 
-    public void recordChange(UUID objectId, String propertyName, String sourceType,
-                              String sourceId, String sourceName,
-                              String oldValue, String newValue, String changedBy) {
-        UUID lineageId = UUID.randomUUID();
-        jdbcTemplate.update(
-                """
-                INSERT INTO property_lineage (id, object_id, property_name, source_type, source_id,
-                                               source_name, old_value, new_value, changed_by)
-                VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                lineageId.toString(), objectId.toString(), propertyName, sourceType,
-                sourceId, sourceName, oldValue, newValue, changedBy);
+    /** @param sourceId data source or executed action that made the change */
+    public record Entry(UUID id, String property, String oldValue, String newValue, SourceType sourceType, String sourceId, String sourceName,
+                        String changedBy, Instant changedAt) {}
 
-        log.debug("Lineage recorded for object {}, property {}: {} -> {}",
-                objectId, propertyName, oldValue, newValue);
-    }
+    private static final int MAX = 1000;
 
-    /**
-     * Diff two property snapshots and record one entry per field whose value changed.
-     * Fields only present in newProps are recorded with old=null; fields only in oldProps
-     * are treated as unchanged (we don't emit "deleted field" events yet). Identical values
-     * are skipped so repeated writes don't pollute the log.
-     *
-     * @return the number of lineage rows written.
-     */
-    public int recordDiff(UUID objectId, JsonNode oldProps, JsonNode newProps,
-                           SourceType sourceType, String sourceId, String sourceName,
-                           String changedBy) {
-        if (objectId == null || newProps == null) return 0;
+    private final JdbcTemplate jdbc;
 
-        List<Change> changes = new ArrayList<>();
-        Iterator<Map.Entry<String, JsonNode>> it = newProps.properties().iterator();
-        while (it.hasNext()) {
-            var e = it.next();
-            JsonNode oldV = oldProps == null ? null : oldProps.get(e.getKey());
-            JsonNode newV = e.getValue();
-            if (Objects.equals(oldV, newV)) continue;
-            changes.add(new Change(e.getKey(), jsonText(oldV), jsonText(newV)));
+    /** @param property null for all properties */
+    public List<Entry> of(UUID objectId, String property) {
+        if (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM ontology_objects WHERE id = ?)", Boolean.class, objectId))) {
+            throw OntologyException.notFound("Object", objectId);
         }
-        if (changes.isEmpty()) return 0;
-
-        String sql = """
-                INSERT INTO property_lineage (id, object_id, property_name, source_type, source_id,
-                                               source_name, old_value, new_value, changed_by)
-                VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?, ?, ?)
-                """;
-
-        jdbcTemplate.batchUpdate(sql, new BatchPreparedStatementSetter() {
-            @Override public void setValues(PreparedStatement ps, int i) throws SQLException {
-                Change c = changes.get(i);
-                ps.setString(1, UUID.randomUUID().toString());
-                ps.setString(2, objectId.toString());
-                ps.setString(3, c.property());
-                ps.setString(4, sourceType.name());
-                ps.setString(5, sourceId);
-                ps.setString(6, sourceName);
-                ps.setString(7, c.oldValue());
-                ps.setString(8, c.newValue());
-                ps.setString(9, changedBy);
-            }
-            @Override public int getBatchSize() { return changes.size(); }
-        });
-        log.debug("Lineage batch recorded: object={} changes={} source={}",
-                objectId, changes.size(), sourceType);
-        return changes.size();
-    }
-
-    private static String jsonText(JsonNode n) {
-        if (n == null || n.isNull()) return null;
-        return n.isValueNode() ? n.asString() : n.toString();
-    }
-
-    private record Change(String property, String oldValue, String newValue) {}
-
-    public List<Map<String, Object>> getObjectLineage(UUID objectId) {
-        return jdbcTemplate.queryForList(
-                """
-                SELECT * FROM property_lineage
-                WHERE object_id = ?::uuid
-                ORDER BY changed_at DESC
-                """,
-                objectId.toString());
-    }
-
-    public List<Map<String, Object>> getPropertyLineage(UUID objectId, String propertyName) {
-        return jdbcTemplate.queryForList(
-                """
-                SELECT * FROM property_lineage
-                WHERE object_id = ?::uuid AND property_name = ?
-                ORDER BY changed_at DESC
-                """,
-                objectId.toString(), propertyName);
+        return jdbc.query("SELECT * FROM property_lineage WHERE object_id = ? AND (?::text IS NULL OR property_name = ?) ORDER BY changed_at DESC, id LIMIT " + MAX,
+                (rs, i) -> new Entry(rs.getObject("id", UUID.class), rs.getString("property_name"), rs.getString("old_value"), rs.getString("new_value"),
+                        SourceType.valueOf(rs.getString("source_type")), rs.getString("source_id"), rs.getString("source_name"), rs.getString("changed_by"),
+                        rs.getObject("changed_at", OffsetDateTime.class).toInstant()), objectId, property, property);
     }
 }

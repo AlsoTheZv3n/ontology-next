@@ -147,7 +147,7 @@ class ActionIT extends IntegrationTest {
             ownerJdbc.update("UPDATE jobs SET attempts = 7, run_at = now(), status = 'PENDING' WHERE tenant_id = ? AND type = 'SIDE_EFFECT'", tenant.id());
             Workspace.eventually(() -> admin.get("/api/v1/jobs/dead").expect(200).json().size() == 1);
             JsonNode dead = admin.get("/api/v1/jobs/dead").json().get(0);
-            assertThat(dead.path("last_error").asString()).contains("503");
+            assertThat(dead.path("lastError").asString()).contains("503");
             server.otherwise(200, "{}");
             admin.post("/api/v1/jobs/" + dead.path("id").asString() + "/retry", null).expect(202);
             Workspace.eventually(() -> ownerJdbc.queryForObject("SELECT count(*) FROM jobs WHERE tenant_id = ? AND type = 'SIDE_EFFECT'", Long.class, tenant.id()) == 0);

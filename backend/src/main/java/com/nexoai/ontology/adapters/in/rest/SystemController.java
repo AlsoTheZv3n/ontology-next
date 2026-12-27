@@ -46,7 +46,7 @@ public class SystemController {
 
     @GetMapping("/api/v1/jobs/dead")
     @PreAuthorize("hasAuthority('workflows:manage')")
-    public List<Map<String, Object>> dead(@RequestParam(defaultValue = "50") int limit) {
+    public List<JobQueue.DeadJob> dead(@RequestParam(defaultValue = "50") int limit) {
         return jobs.dead(Math.clamp(limit, 1, 200));
     }
 

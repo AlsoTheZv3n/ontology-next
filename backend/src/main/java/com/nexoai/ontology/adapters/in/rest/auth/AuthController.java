@@ -25,7 +25,6 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -80,9 +79,11 @@ public class AuthController {
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO)).build();
     }
 
+    public record LoginConfig(boolean registrationEnabled) {}
+
     @GetMapping("/config")
-    public Map<String, Object> config() {
-        return Map.of("registrationEnabled", auth.registrationEnabled());
+    public LoginConfig config() {
+        return new LoginConfig(auth.registrationEnabled());
     }
 
     @PostMapping("/register")

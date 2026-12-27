@@ -1,0 +1,60 @@
+{
+  "id": "helpdesk",
+  "version": 1,
+  "name": "Helpdesk",
+  "description": "Support tickets",
+  "category": "HELPDESK",
+  "icon": "ticket",
+  "schema": {
+    "objectTypes": [
+      {
+        "apiName": "Ticket",
+        "displayName": "Ticket",
+        "description": "A request to the support",
+        "icon": "ticket",
+        "properties": [
+          {
+            "apiName": "subject",
+            "displayName": "Subject",
+            "dataType": "STRING",
+            "isRequired": true
+          },
+          {
+            "apiName": "description",
+            "displayName": "Description",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "priority",
+            "displayName": "Priority",
+            "dataType": "ENUM",
+            "enumValues": [
+              "low",
+              "normal",
+              "high",
+              "urgent"
+            ]
+          },
+          {
+            "apiName": "status",
+            "displayName": "Status",
+            "dataType": "ENUM",
+            "enumValues": [
+              "open",
+              "pending",
+              "solved",
+              "closed"
+            ]
+          },
+          {
+            "apiName": "assignee",
+            "displayName": "Assignee",
+            "dataType": "STRING",
+            "description": "Who works on it"
+          }
+        ]
+      }
+    ],
+    "linkTypes": []
+  }
+}

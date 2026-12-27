@@ -1,0 +1,25 @@
+{
+  "results": [
+    {
+      "id": "151",
+      "properties": {
+        "createdate": "2026-03-02T08:14:22.120Z", "email": "lea.brunner@example.com", "firstname": "Lea",
+        "hs_object_id": "151", "lastmodifieddate": "2026-11-18T10:02:51.004Z", "lastname": "Brunner"
+      },
+      "createdAt": "2026-03-02T08:14:22.120Z",
+      "updatedAt": "2026-11-18T10:02:51.004Z",
+      "archived": false
+    },
+    {
+      "id": "152",
+      "properties": {
+        "createdate": "2026-03-02T08:15:07.881Z", "email": "marco.keller@example.com", "firstname": "Marco",
+        "hs_object_id": "152", "lastmodifieddate": "2026-10-01T06:30:00.000Z", "lastname": "Keller"
+      },
+      "createdAt": "2026-03-02T08:15:07.881Z",
+      "updatedAt": "2026-10-01T06:30:00.000Z",
+      "archived": false
+    }
+  ],
+  "paging": {"next": {"after": "153", "link": "https://api.hubapi.com/crm/v3/objects/contacts?limit=100&after=153"}}
+}

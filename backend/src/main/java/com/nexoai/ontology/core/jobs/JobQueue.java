@@ -3,9 +3,12 @@ package com.nexoai.ontology.core.jobs;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -43,11 +46,15 @@ public class JobQueue {
     }
 
     /** Jobs that used up their attempts. */
-    public List<Map<String, Object>> dead(int limit) {
-        return jdbc.queryForList("""
+    /** A job that failed too often and waits for a decision. */
+    public record DeadJob(UUID id, String type, JsonNode payload, int attempts, String lastError, Instant createdAt) {}
+
+    public List<DeadJob> dead(int limit) {
+        return jdbc.query("""
                 SELECT id, type, payload, attempts, last_error, created_at FROM jobs
                  WHERE status = 'DEAD' ORDER BY created_at DESC LIMIT ?
-                """, limit);
+                """, (rs, i) -> new DeadJob(rs.getObject(1, UUID.class), rs.getString(2), mapper.readTree(rs.getString(3)), rs.getInt(4), rs.getString(5),
+                rs.getObject(6, OffsetDateTime.class).toInstant()), limit);
     }
 
     public boolean retry(UUID id) {

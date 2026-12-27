@@ -21,6 +21,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -28,6 +29,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 
 /**
  * HTTP requests to addresses that tenants configure. The connection is made to exactly the addresses
@@ -86,27 +88,40 @@ public class OutboundHttp {
         return send("POST", url, headers, json, timeout, DEFAULT_MAX_BYTES);
     }
 
+    public Response postForm(String url, Map<String, String> form, Duration timeout) {
+        return exchange("POST", parse(url), Map.of(), form(form), ContentType.APPLICATION_FORM_URLENCODED, timeout, DEFAULT_MAX_BYTES);
+    }
+
+    /** {@code a=1&b=2}, encoded for a body or a query. */
+    public static String form(Map<String, String> values) {
+        return values.entrySet().stream().map(e -> encode(e.getKey()) + "=" + encode(e.getValue())).collect(Collectors.joining("&"));
+    }
+
+    private static String encode(String text) {
+        return URLEncoder.encode(text, StandardCharsets.UTF_8);
+    }
+
     /** @throws OntologyException if the address is not allowed or does not answer; any status is returned */
     public Response send(String method, String url, Map<String, String> headers, String json, Duration timeout, int maxBytes) {
         URI target = parse(url);
-        Response response = exchange(method, target, headers, json, timeout, maxBytes);
+        Response response = exchange(method, target, headers, json, ContentType.APPLICATION_JSON, timeout, maxBytes);
         for (int i = 0; i < MAX_REDIRECTS && method.equals("GET") && REDIRECTS.contains(response.status()); i++) {
             URI next = parse(target.resolve(response.headers().getOrDefault("Location", "")).toString());
             // Another host must not learn the credentials
             boolean sameHost = next.getHost().equalsIgnoreCase(target.getHost()) && next.getScheme().equals(target.getScheme());
-            response = exchange(method, next, sameHost ? headers : Map.of(), null, timeout, maxBytes);
+            response = exchange(method, next, sameHost ? headers : Map.of(), null, null, timeout, maxBytes);
             target = next;
         }
         return response;
     }
 
-    private Response exchange(String method, URI uri, Map<String, String> headers, String json, Duration timeout, int maxBytes) {
+    private Response exchange(String method, URI uri, Map<String, String> headers, String body, ContentType type, Duration timeout, int maxBytes) {
         HttpUriRequestBase request = new HttpUriRequestBase(method, uri);
         request.setConfig(RequestConfig.custom()
                 .setResponseTimeout(Timeout.of(timeout)).setConnectionRequestTimeout(CONNECT_TIMEOUT).build());
         request.setHeader("Accept", "application/json");
         headers.forEach(request::setHeader);
-        if (json != null) request.setEntity(new StringEntity(json, ContentType.APPLICATION_JSON));
+        if (body != null) request.setEntity(new StringEntity(body, type));
         try {
             return client.execute(request, response -> {
                 Map<String, String> received = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);

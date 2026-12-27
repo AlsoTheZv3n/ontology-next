@@ -1,0 +1,58 @@
+{
+  "id": "invoicing",
+  "version": 1,
+  "name": "Invoicing",
+  "description": "Invoices with amount, currency and due date",
+  "category": "ERP",
+  "icon": "receipt",
+  "schema": {
+    "objectTypes": [
+      {
+        "apiName": "Invoice",
+        "displayName": "Invoice",
+        "description": "A bill that was sent or received",
+        "icon": "receipt",
+        "properties": [
+          {
+            "apiName": "invoiceNumber",
+            "displayName": "Invoice number",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true
+          },
+          {
+            "apiName": "amount",
+            "displayName": "Amount",
+            "dataType": "DECIMAL",
+            "isRequired": true,
+            "description": "Total including tax"
+          },
+          {
+            "apiName": "currency",
+            "displayName": "Currency",
+            "dataType": "STRING",
+            "description": "Code of three letters, such as CHF"
+          },
+          {
+            "apiName": "dueDate",
+            "displayName": "Due date",
+            "dataType": "DATE"
+          },
+          {
+            "apiName": "status",
+            "displayName": "Status",
+            "dataType": "ENUM",
+            "enumValues": [
+              "draft",
+              "sent",
+              "paid",
+              "overdue",
+              "cancelled"
+            ]
+          }
+        ]
+      }
+    ],
+    "linkTypes": []
+  }
+}
