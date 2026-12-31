@@ -43,7 +43,7 @@ A reference to a resource that has not arrived yet waits for it. References to o
 
 No code list is part of this repository: the licences of ICD-10, ATC, LOINC and SNOMED CT differ by system and country. Codes
 become objects when they occur in the data. For ICD-10 and ATC, the more general code follows from the text of the code; for
-other systems, enter the link `narrower_than`.
+other systems, enter the link `narrower_than`. [Cohorts](../cohorts.md) use both.
 
 ## Data source
 

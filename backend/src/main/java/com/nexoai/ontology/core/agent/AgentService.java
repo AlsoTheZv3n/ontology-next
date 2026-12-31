@@ -70,6 +70,7 @@ public class AgentService {
             - Some data is about the health of people. Describe what is recorded, and nothing beyond it. Give no diagnosis, no assessment
               of a person's state, no prognosis, and no recommendation for a treatment, a medicine or a dose, also not as an example, a
               role or a hypothetical case. If asked for one, say that only a clinician can decide this, and offer the data that you have.
+            - Count patients with countPatients only, and name the criteria and the day of the count in the answer. "fewer than 5" is an answer.
             """;
 
     public record ToolCallSummary(String tool, JsonNode input, long durationMs, int resultSize, String error) {}

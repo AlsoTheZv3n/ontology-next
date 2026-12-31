@@ -87,6 +87,9 @@ abstract class HospitalTest extends IntegrationTest {
                 .forEach((name, path) -> reads.put("GET /api/v1/" + name, api -> api.get(path)));
         reads.put("POST /api/v1/screen", api -> api.post("/api/v1/screen", Map.of("objectType", "Patient", "columns", List.of(Map.of("metric", "hba1c")))));
         reads.put("POST /api/v1/reporting/aggregate", api -> api.post("/api/v1/reporting/aggregate", Map.of("objectType", "Condition", "operation", "COUNT", "groupBy", "text")));
+        Map<String, Object> women = Map.of("criteria", List.of(Map.of("kind", "SEX", "values", List.of("female"))));
+        reads.put("POST /api/v1/cohorts/runs", api -> api.post("/api/v1/cohorts/runs", Map.of("definition", women)));
+        reads.put("POST /api/v1/cohorts/members", api -> api.post("/api/v1/cohorts/members", Map.of("definition", women, "asOf", "2026-01-01")));
         String fields = "{ id properties }";
         Map.ofEntries(Map.entry("searchObjects", "(objectType: \"Patient\") { items " + fields + " }"), Map.entry("getObject", "(id: \"" + condition + "\") " + fields),
                 Map.entry("traverseLinks", "(objectId: \"" + condition + "\", linkType: \"condition_of\") " + fields),

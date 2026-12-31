@@ -51,7 +51,7 @@ class AccessLogIT extends HospitalTest {
         requestMappingHandlerMapping.getHandlerMethods().forEach((mapping, method) -> {
             if (!method.getBeanType().getPackageName().startsWith("com.nexoai")) return;
             mapping.getMethodsCondition().getMethods().forEach(m -> mapping.getPathPatternsCondition().getPatternValues().forEach(p -> {
-                if (m.name().equals("GET") || Set.of("/api/v1/screen", "/api/v1/reporting/aggregate").contains(p)) offered.add(m + " " + p);
+                if (m.name().equals("GET") || Set.of("/api/v1/screen", "/api/v1/reporting/aggregate", "/api/v1/cohorts/runs", "/api/v1/cohorts/members").contains(p)) offered.add(m + " " + p);
             }));
         });
         graphQl.schema().getQueryType().getFieldDefinitions().stream().map(GraphQLFieldDefinition::getName).forEach(f -> offered.add("query " + f));
@@ -74,13 +74,14 @@ class AccessLogIT extends HospitalTest {
         administration.removeAll(reads.keySet());
         administration.removeAll(others);
         assertThat(administration).as("read data of objects through ObjectReader and test it here, or say above why there is none").allMatch(path ->
-                path.matches("GET /api/(admin|auth|platform)/.*|GET /api/v1/(access-log.*|api-keys|audit.*|billing.*|connections.*|connector.*|dashboards.*|data-profiles|embeddings/model|invitations|jobs/dead|me.*|notifications.*"
+                path.matches("GET /api/(admin|auth|platform)/.*|GET /api/v1/(access-log.*|api-keys|audit.*|billing.*|cohorts.*|connections.*|connector.*|dashboards.*|data-profiles|embeddings/model|invitations|jobs/dead|me.*|notifications.*"
                         + "|objects/\\{objectId}/watchers|privacy/keys|quality.*|saved-searches|settings.*|system.*|templates/\\{id}|tenant|users.*|workflows|workflows/\\{id})|GET .*oauth.*"));
 
         Set<String> silent = new TreeSet<>();
         reads.forEach((name, call) -> {
             long before = count();
-            Api.Response answer = call.apply(tenant.api()).expect(200);
+            Api.Response answer = call.apply(tenant.api());
+            assertThat(answer.status()).as(name + ": " + answer.body()).isBetween(200, 201);
             assertThat(answer.hasGraphQlErrors()).as(name + ": " + answer.body()).isFalse();
             if (count() == before) silent.add(name);
         });

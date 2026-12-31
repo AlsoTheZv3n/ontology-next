@@ -86,7 +86,7 @@ public abstract class IntegrationTest {
     }
 
     @BeforeEach
-    void createClient() {
+    protected void createClient() {
         ownerJdbc.update("UPDATE plans SET max_requests_per_minute = 1000000");
         anonymous = new Api("http://localhost:" + port, null, mapper);
     }

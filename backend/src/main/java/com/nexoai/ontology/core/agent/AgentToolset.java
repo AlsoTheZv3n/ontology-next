@@ -6,4 +6,9 @@ import java.util.List;
 public interface AgentToolset {
 
     List<AgentTool> tools();
+
+    /** Whether the workspace has what the tools work with. If not, they are not offered. */
+    default boolean relevant() {
+        return true;
+    }
 }

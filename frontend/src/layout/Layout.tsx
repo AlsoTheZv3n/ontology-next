@@ -1,15 +1,16 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Bell, Boxes, Cable, CheckSquare, ClipboardCheck, Copy, Database, GitFork, KeyRound, LayoutDashboard, LogOut, MessageSquare, ScanEye, ScrollText, Search, Settings, ShieldHalf, Users, UserX, Workflow, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, Boxes, Cable, CheckSquare, ClipboardCheck, Copy, Database, GitFork, KeyRound, LayoutDashboard, LogOut, MessageSquare, ScanEye, ScrollText, Search, Settings, ShieldHalf, Users, UsersRound, UserX, Workflow, Wrench, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import { api, signOut } from '@/lib/http'
+import { useObjectTypes } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import type { SourceInfo } from '@/lib/types'
 import { DataAccess } from './DataAccess'
 
 /** Only what the person may use is shown. The platform checks every request again. */
 const NAVIGATION: { title: string; items: [string, string, LucideIcon, string | null][] }[] = [
-  { title: 'Data', items: [['/', 'Overview', LayoutDashboard, null], ['/browse', 'Objects', Boxes, 'objects:read'], ['/screener', 'Screener', Search, 'objects:read'], ['/agent', 'Agent', MessageSquare, 'agent:use']] },
+  { title: 'Data', items: [['/', 'Overview', LayoutDashboard, null], ['/browse', 'Objects', Boxes, 'objects:read'], ['/screener', 'Screener', Search, 'objects:read'], ['/cohorts', 'Cohorts', UsersRound, 'cohorts:run'], ['/agent', 'Agent', MessageSquare, 'agent:use']] },
   { title: 'Manage', items: [['/actions', 'Approvals', CheckSquare, 'actions:read'], ['/connectors', 'Data sources', Cable, 'connectors:read'], ['/duplicates', 'Duplicates', Copy, 'quality:read'],
     ['/quality', 'Data quality', ClipboardCheck, 'quality:read'], ['/workflows', 'Workflows', Workflow, 'workflows:read'], ['/schema', 'Schema', Database, 'schema:read']] },
   { title: 'Workspace', items: [['/members', 'Members', Users, 'users:manage'], ['/api-keys', 'API keys', KeyRound, 'api-keys:manage'], ['/data-profiles', 'Data profiles', ShieldHalf, 'privacy:manage'],
@@ -18,6 +19,7 @@ const NAVIGATION: { title: string; items: [string, string, LucideIcon, string | 
 
 export function Layout({ children }: { children: ReactNode }) {
   const { user, tenant, can } = useSession()
+  const types = useObjectTypes()
   const unread = useQuery({ queryKey: ['notifications', 'unread'], queryFn: () => api<unknown[]>('/api/v1/notifications', { query: { unreadOnly: true, limit: 50 } }), refetchInterval: 60_000 })
   const sources = useQuery({ queryKey: ['sources'], queryFn: () => api<SourceInfo[]>('/api/v1/sources'), enabled: can('objects:read'), staleTime: 300_000 })
   const notes = [...new Set((sources.data ?? []).map(s => s.attribution).filter(Boolean))]
@@ -30,7 +32,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2">
           {NAVIGATION.map(group => {
-            const items = group.items.filter(([, , , permission]) => !permission || can(permission))
+            const items = group.items.filter(([to, , , permission]) => (!permission || can(permission)) && (to !== '/cohorts' || types.data?.some(t => t.apiName === 'Patient')))
             return items.length > 0 && (
               <div key={group.title}>
                 <p className="px-3 pb-1.5 text-[11px] font-medium text-on-surface-dim">{group.title}</p>

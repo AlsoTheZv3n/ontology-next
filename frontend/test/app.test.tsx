@@ -261,6 +261,34 @@ test('hidden data is named, and shown in an emergency', async () => {
   expect(calls.find(c => c.path === '/api/v1/me/emergency-access')!.body).toEqual({ reason: 'Unconscious patient', minutes: 60 })
 })
 
+test('a cohort is counted, and its definition stands next to the number', async () => {
+  const definition = { criteria: [{ kind: 'CONDITION', codes: ['E10', 'E11'] }, { kind: 'VALUE', metric: 'hba1c', operator: 'GREATER_THAN', value: 7, unit: '%', withinMonths: 12 }] }
+  const answer = { id: 'r1', cohortId: null, definition, criteria: ['condition E10 or E11, including more specific codes', 'last value of hba1c in the last 12 months > 7 %'], asOf: '2026-01-02', dataAt: '2026-01-02T08:00:00Z',
+    codes: [[{ system: null, code: 'E11.9', display: 'Type 2 diabetes' }], []], patients: 97, fewerThan: null, population: 1000, fingerprint: 'a' }
+  const calls = platform(c => {
+    if (c.path === '/api/v1/metrics') return { body: [{ apiName: 'hba1c', displayName: 'HbA1c', monetary: false, objectType: 'Patient' }] }
+    if (c.path === '/api/v1/cohorts/runs') return { body: c.method === 'POST' ? answer : [{ ...answer, id: 'r0', patients: null, fewerThan: 5, fingerprint: null }] }
+    if (c.path === '/api/v1/cohorts/members') return { body: [{ ...object('o1', { familyName: 'Muster', birthYear: 1950, sex: 'female' }), objectType: 'Patient' }] }
+  })
+  open('/cohorts')
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Codes, such as E11'), 'E10, E11')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.selectOptions(screen.getByLabelText('Criterion'), 'Value')
+  await user.selectOptions(screen.getByLabelText('Last value'), 'GREATER_THAN')
+  await user.type(screen.getByLabelText('Number'), '7')
+  await user.type(screen.getByLabelText('Unit'), '%')
+  await user.type(screen.getByLabelText('In the last months'), '12')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.click(screen.getByRole('button', { name: 'Count patients' }))
+  expect((await screen.findByRole('status')).textContent).toMatch(/^97 of 1.000 patients$/)
+  expect((calls.find(c => c.method === 'POST' && c.path === '/api/v1/cohorts/runs')!.body as { definition: object }).definition).toEqual(definition)
+  screen.getByText('condition E10 or E11, including more specific codes')
+  screen.getByText(/^fewer than 5 of 1.000$/)
+  await user.click(screen.getByRole('button', { name: 'Show the patients' }))
+  await screen.findByRole('link', { name: 'Muster' })
+})
+
 test('a page that fails says why', async () => {
   platform(c => c.path === '/api/v1/connectors' ? { status: 503, body: { detail: 'The database is being maintained' } } : undefined)
   open('/connectors')
@@ -278,7 +306,7 @@ test('every page opens', async () => {
     if (c.path.endsWith('/report')) return { status: 404, body: { detail: 'Report not found', code: 'NOT_FOUND' } }
   })
   for (const [path, title] of [['/actions', 'Approvals'], ['/connectors', 'Data sources'], ['/duplicates', 'Duplicates'], ['/quality', 'Data quality'], ['/workflows', 'Workflows'], ['/schema', 'Schema'], ['/screener', 'Screener'],
-    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/access-log', 'Access log'], ['/data-profiles', 'Data profiles'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
+    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/access-log', 'Access log'], ['/data-profiles', 'Data profiles'], ['/cohorts', 'Cohorts'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
     window.history.pushState({}, '', path)
     const view = render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: title }), path).toBeTruthy()

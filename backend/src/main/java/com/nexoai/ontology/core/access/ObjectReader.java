@@ -3,6 +3,8 @@ package com.nexoai.ontology.core.access;
 import com.nexoai.ontology.core.action.ActionEngine;
 import com.nexoai.ontology.core.action.ActionRecord;
 import com.nexoai.ontology.core.action.ActionType;
+import com.nexoai.ontology.core.cohort.CohortDefinition;
+import com.nexoai.ontology.core.cohort.CohortQuery;
 import com.nexoai.ontology.core.collab.CollaborationService;
 import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
@@ -38,6 +40,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -71,6 +74,7 @@ public class ObjectReader {
     private final ObservationService observations;
     private final MetricCatalog metrics;
     private final Screener screener;
+    private final CohortQuery cohorts;
     private final ResolutionService duplicates;
     private final CollaborationService collaboration;
     private final ActionEngine actions;
@@ -304,6 +308,36 @@ public class ObjectReader {
     private void values(Access access, Collection<UUID> ids, Set<String> metricNames, long results) {
         Set<Sensitivity> classes = metricNames.stream().map(m -> metrics.get(m).metric().sensitivity()).collect(Collectors.toSet());
         log.values(access, "values", histories.typesOf(ids), classes, results, String.join(", ", new TreeSet<>(metricNames)));
+    }
+
+    // Cohorts ------------------------------------------------------------------------------------------
+
+    public CohortQuery.Outcome cohort(CohortDefinition definition, LocalDate asOf) {
+        Access access = policy.current();
+        List<UUID> types = requireCohort(access, definition);
+        CohortQuery.Outcome outcome = cohorts.count(definition, asOf, access.rows());
+        log.types(access, "cohort", types, outcome.patients(), String.join("; ", definition.describe()));
+        return outcome;
+    }
+
+    /** The patients of a cohort, in the order of their ids. */
+    public List<OntologyObject> cohortMembers(CohortDefinition definition, LocalDate asOf, int limit, int offset) {
+        Access access = policy.current();
+        List<UUID> types = requireCohort(access, definition);
+        List<UUID> ids = cohorts.members(definition, asOf, access.rows(), Math.clamp(limit, 1, ObjectQueryService.MAX_PAGE), Math.max(0, offset));
+        Map<UUID, OntologyObject> found = objects.byIds(ids);
+        log.search(access, "cohort members", types.getFirst(), ids, ids.size(), String.join("; ", definition.describe()));
+        return ids.stream().map(found::get).filter(Objects::nonNull).map(access::show).toList();
+    }
+
+    /** Whether somebody may ask for these criteria. Returns the types that they read, patients first. */
+    private List<UUID> requireCohort(Access access, CohortDefinition definition) {
+        List<TypeDefinition> types = cohorts.types(definition);
+        types.forEach(access::requireType);
+        types.stream().skip(1).forEach(t -> access.requireClass(t, Sensitivity.CLINICAL, "the clinical data of " + t.name()));
+        CohortQuery.properties(definition).forEach(p -> access.requireVisible(types.getFirst(), p));
+        requireMetrics(access, types.getFirst().id(), definition.criteria().stream().map(CohortDefinition.Criterion::metric).filter(Objects::nonNull).collect(Collectors.toSet()));
+        return types.stream().map(TypeDefinition::id).toList();
     }
 
     // Records about objects ------------------------------------------------------------------------------

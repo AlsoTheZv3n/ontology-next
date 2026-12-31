@@ -165,6 +165,22 @@ class AgentPrivacyIT extends HospitalTest {
     }
 
     @Test
+    void patients_are_counted_with_the_criteria() {
+        call("countPatients", Map.of("criteria", List.of(Map.of("kind", "SEX", "values", List.of("female")), Map.of("kind", "AGE", "from", 60)), "asOf", "2026-01-01"));
+        call("countPatients", Map.of("criteria", List.of(Map.of("kind", "CONDITION"))));
+        call("countPatients", Map.of("criteria", List.of(Map.of("kind", "CONDITION", "codes", 5, "metric", List.of()))));
+        say("1 patient (sex female, age 60 and older, on 2026-01-01).");
+        JsonNode answer = chat(tenant.api(), null, "How many women of 60 or more are there?");
+        assertThat(answer.path("toolCalls").valueStream().map(c -> c.path("error").asString("").split(":")[0]).toList()).containsExactly("", "CONDITION needs 1 to 100 codes", "The criteria cannot be read");
+        assertThat(sent()).contains("\\\"patients\\\":1", "sex female", "age 60 and older", "\"name\":\"countPatients\"", "Count patients with countPatients only");
+        assertThat(tenant.api().get("/api/v1/access-log?channel=AGENT&limit=1").json().at("/0/operation").asString()).isEqualTo("cohort");
+        MODEL.clear();
+        say("Hello.");
+        chat(newTenant().api(), null, "Hello");
+        assertThat(sent()).doesNotContain("countPatients");
+    }
+
+    @Test
     void many_texts_are_checked_quickly() {
         for (int i = 0; i < 4; i++) {
             int n = i;

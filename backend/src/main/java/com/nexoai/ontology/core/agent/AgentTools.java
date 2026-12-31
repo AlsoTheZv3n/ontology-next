@@ -19,8 +19,10 @@ import java.util.function.BiConsumer;
 class AgentTools {
 
     private final Map<String, AgentTool> tools = new LinkedHashMap<>();
+    private final List<AgentToolset> toolsets;
 
     AgentTools(List<AgentToolset> toolsets) {
+        this.toolsets = toolsets;
         for (AgentToolset toolset : toolsets) {
             for (AgentTool tool : toolset.tools()) {
                 if (tools.put(tool.definition().name(), tool) != null) {
@@ -31,7 +33,7 @@ class AgentTools {
     }
 
     List<LlmToolDefinition> definitions() {
-        return tools.values().stream().filter(t -> CurrentUser.has(t.permission())).map(AgentTool::definition).toList();
+        return toolsets.stream().filter(AgentToolset::relevant).flatMap(s -> s.tools().stream()).filter(t -> CurrentUser.has(t.permission())).map(AgentTool::definition).toList();
     }
 
     /** @param seen receives the type and the properties of every object that the tool reads */

@@ -27,6 +27,8 @@ names and cannot exceed those of its creator. Which data these functions show ca
 | `quality:read` | ✓ | ✓ | ✓ | ✓ | read quality reports, rules and duplicate candidates |
 | `quality:manage` | | | ✓ | ✓ | define rules, scan, decide on duplicates |
 | `audit:read` | | | ✓ | ✓ | read and export the audit trail |
+| `cohorts:run` | | ✓ | ✓ | ✓ | define [cohorts](cohorts.md) and count their patients |
+| `cohorts:members` | | | ✓ | ✓ | see the patients of a cohort, and counts below the minimum |
 | `export:run` | | | ✓ | ✓ | export data |
 | `api-keys:manage` | | | ✓ | ✓ | create and revoke API keys |
 | `users:manage` | | | ✓ | ✓ | invite, change and deactivate users |

@@ -76,6 +76,7 @@ mutation {
 | **Data sources** | Databases, REST interfaces, CSV files, FHIR servers, accounts at other services, changes of a PostgreSQL database as they happen, or deliveries [over the API](docs/batch.md). See [data sources](docs/connectors.md) |
 | **One object from several sources** | [Recognises duplicates](docs/duplicates.md), merges them, and can undo it. For each value it is known which source it comes from |
 | **Values over time** | [Figures with their period, source and every correction](docs/observations.md), and searches by them |
+| **Cohorts** | [Counts patients by criteria](docs/cohorts.md): diagnoses, medications, values, age and sex |
 | **Search** | Filters, meaning, neighbours in the graph, and earlier states of an object |
 | **Agent** | Answers with the tools of the platform. Changes are proposals that a person confirms. [External models](docs/language-models.md) do not learn whom the data is about |
 | **Workflows and approvals** | [What happens by itself](docs/workflows.md), actions that need a second person, and [states](docs/lifecycle.md) that objects go through |
