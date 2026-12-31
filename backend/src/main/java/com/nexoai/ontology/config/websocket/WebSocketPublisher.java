@@ -1,64 +1,56 @@
 package com.nexoai.ontology.config.websocket;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.cdc.ObjectChangeEvent;
-import lombok.RequiredArgsConstructor;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
+import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Delivers change events to the WebSocket sessions of one tenant. */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class WebSocketPublisher {
 
     private final ObjectMapper objectMapper;
-    private final Set<WebSocketSession> sessions = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Map<String, WebSocketSession>> sessions = new ConcurrentHashMap<>();
 
-    public void registerSession(WebSocketSession session) {
-        sessions.add(session);
-        log.info("WebSocket session registered: {}", session.getId());
+    public WebSocketPublisher(ObjectMapper objectMapper, MeterRegistry meterRegistry) {
+        this.objectMapper = objectMapper;
+        meterRegistry.gauge("nexo.websocket.sessions", this, WebSocketPublisher::sessionCount);
     }
 
-    public void removeSession(WebSocketSession session) {
-        sessions.remove(session);
-        log.info("WebSocket session removed: {}", session.getId());
+    void register(UUID tenantId, WebSocketSession session) {
+        sessions.computeIfAbsent(tenantId, t -> new ConcurrentHashMap<>()).put(session.getId(), session);
     }
 
-    public void broadcastChange(ObjectChangeEvent event) {
-        sessions.removeIf(s -> !s.isOpen());
-        if (sessions.isEmpty()) return;
+    void unregister(UUID tenantId, String sessionId) {
+        sessions.computeIfPresent(tenantId, (t, open) -> {
+            open.remove(sessionId);
+            return open.isEmpty() ? null : open;
+        });
+    }
 
-        try {
-            String message = objectMapper.writeValueAsString(event);
-            TextMessage wsMessage = new TextMessage(message);
-
-            for (WebSocketSession session : sessions) {
-                try {
-                    if (session.isOpen()) {
-                        session.sendMessage(wsMessage);
-                    }
-                } catch (IOException e) {
-                    log.warn("Failed to send WS message to {}: {}", session.getId(), e.getMessage());
-                }
+    public void publish(UUID tenantId, ObjectChangeEvent event) {
+        Map<String, WebSocketSession> open = sessions.get(tenantId);
+        if (open == null) return;
+        TextMessage message = new TextMessage(objectMapper.writeValueAsString(event));
+        open.values().forEach(session -> {
+            try {
+                if (session.isOpen()) session.sendMessage(message);
+            } catch (Exception e) {
+                log.warn("WebSocket session {} dropped: {}", session.getId(), e.getMessage());
+                unregister(tenantId, session.getId());
             }
-        } catch (Exception e) {
-            log.error("Failed to serialize change event: {}", e.getMessage());
-        }
+        });
     }
 
-    public void publishToTenant(UUID tenantId, ObjectChangeEvent event) {
-        broadcastChange(event);
-    }
-
-    public int getActiveSessionCount() {
-        sessions.removeIf(s -> !s.isOpen());
-        return sessions.size();
+    int sessionCount() {
+        return sessions.values().stream().mapToInt(Map::size).sum();
     }
 }

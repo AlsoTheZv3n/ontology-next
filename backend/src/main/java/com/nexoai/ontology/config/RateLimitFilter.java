@@ -1,5 +1,6 @@
 package com.nexoai.ontology.config;
 
+import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.ratelimit.RedisRateLimiter;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -7,87 +8,57 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import lombok.extern.slf4j.Slf4j;
+import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
+/** Limits the requests of a tenant per minute, according to its plan. Runs after authentication. */
 @Component
-@Slf4j
-public class RateLimitFilter extends OncePerRequestFilter {
+@RequiredArgsConstructor
+class RateLimitFilter extends OncePerRequestFilter {
 
     private static final Duration WINDOW = Duration.ofMinutes(1);
 
+    private record Plan(String name, int requestsPerMinute, Instant readAt) {}
+
     private final RedisRateLimiter limiter;
-    private final JdbcTemplate jdbcTemplate;
-    private final MeterRegistry meterRegistry;
-
-    public RateLimitFilter(RedisRateLimiter limiter, JdbcTemplate jdbcTemplate,
-                            MeterRegistry meterRegistry) {
-        this.limiter = limiter;
-        this.jdbcTemplate = jdbcTemplate;
-        this.meterRegistry = meterRegistry;
-    }
+    private final JdbcTemplate jdbc;
+    private final MeterRegistry meters;
+    private final ProblemWriter problems;
+    /** Plans change rarely; reading them once a minute is enough. */
+    private final Map<UUID, Plan> plans = new ConcurrentHashMap<>();
 
     @Override
-    protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
-        return path.startsWith("/api/auth/") || path.startsWith("/actuator/");
-    }
-
-    @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-                                     FilterChain filterChain) throws ServletException, IOException {
-
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
         UUID tenantId = TenantContext.getTenantIdOrNull();
         if (tenantId == null) {
-            filterChain.doFilter(request, response);
+            chain.doFilter(request, response);
             return;
         }
-
-        String plan = resolvePlan(tenantId);
-        int limit = planLimit(plan);
-        String key = "ratelimit:" + tenantId;
-
-        RedisRateLimiter.Outcome outcome = limiter.tryConsume(key, limit, WINDOW);
-
-        meterRegistry.counter("nexo.rate.limit.hits",
-                "plan", plan, "outcome", outcome.name().toLowerCase()).increment();
-
-        // ALLOW, FAIL_OPEN, and ALLOW_DEGRADED all pass through. Only BLOCK stops.
+        Plan plan = plans.compute(tenantId, (id, known) ->
+                known != null && known.readAt().plus(WINDOW).isAfter(Instant.now()) ? known : read(id));
+        RedisRateLimiter.Outcome outcome = limiter.tryConsume("ratelimit:" + tenantId, plan.requestsPerMinute(), WINDOW);
+        meters.counter("nexo.rate.limit.hits", "plan", plan.name(), "outcome", outcome.name().toLowerCase()).increment();
         if (outcome == RedisRateLimiter.Outcome.BLOCK) {
-            response.setStatus(429);
-            response.setHeader("Retry-After", "60");
-            response.setHeader("X-RateLimit-Limit", String.valueOf(limit));
-            response.setContentType("application/json");
-            response.getWriter().write(
-                    "{\"error\":\"Rate limit exceeded\",\"status\":429,\"retryAfter\":60}");
+            response.setHeader("Retry-After", String.valueOf(WINDOW.toSeconds()));
+            problems.write(response, ErrorCode.RATE_LIMITED,
+                    "More than " + plan.requestsPerMinute() + " requests per minute. Try again later.");
             return;
         }
-        filterChain.doFilter(request, response);
+        chain.doFilter(request, response);
     }
 
-    private String resolvePlan(UUID tenantId) {
-        try {
-            return jdbcTemplate.queryForObject(
-                    "SELECT plan FROM tenants WHERE id = ?::uuid",
-                    String.class, tenantId.toString());
-        } catch (Exception e) {
-            return "FREE";
-        }
-    }
-
-    private static int planLimit(String plan) {
-        if (plan == null) return 60;
-        return switch (plan) {
-            case "STARTER"    -> 300;
-            case "PRO"        -> 1000;
-            case "ENTERPRISE" -> 5000;
-            default           -> 60;
-        };
+    private Plan read(UUID tenantId) {
+        return jdbc.queryForObject("SELECT p.id, p.max_requests_per_minute FROM tenants t JOIN plans p ON p.id = t.plan WHERE t.id = ?",
+                (rs, i) -> new Plan(rs.getString(1), rs.getInt(2), Instant.now()), tenantId);
     }
 }

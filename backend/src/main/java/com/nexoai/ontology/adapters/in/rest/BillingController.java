@@ -3,28 +3,19 @@ package com.nexoai.ontology.adapters.in.rest;
 import com.nexoai.ontology.core.billing.UsageMeteringService;
 import com.nexoai.ontology.core.tenant.TenantContext;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-
-import java.util.Map;
-import java.util.UUID;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequiredArgsConstructor
 public class BillingController {
 
-    private final UsageMeteringService usageMeteringService;
+    private final UsageMeteringService usage;
 
     @GetMapping("/api/v1/billing/usage")
-    public ResponseEntity<Map<String, Object>> getUsage() {
-        UUID tenantId = TenantContext.getTenantId();
-        Map<String, Object> summary = usageMeteringService.getUsageSummary(tenantId);
-        return ResponseEntity.ok(Map.of("tenantId", tenantId, "usage", summary));
-    }
-
-    @GetMapping("/api/admin/billing/usage/{tenantId}")
-    public ResponseEntity<Map<String, Object>> getUsageAdmin(@PathVariable UUID tenantId) {
-        Map<String, Object> summary = usageMeteringService.getUsageSummary(tenantId);
-        return ResponseEntity.ok(Map.of("tenantId", tenantId, "usage", summary));
+    @PreAuthorize("hasAuthority('reports:read')")
+    public UsageMeteringService.Usage usage() {
+        return usage.thisMonth(TenantContext.getTenantId());
     }
 }

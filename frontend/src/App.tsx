@@ -1,42 +1,99 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
-import { ApolloProvider } from '@apollo/client'
-import { apolloClient } from '@/api/graphql/client'
-import { Layout } from '@/components/layout/Layout'
-import { ErrorBoundary } from '@/components/shared/ErrorBoundary'
-import { Dashboard } from '@/pages/Dashboard'
-import { OntologyBuilder } from '@/pages/OntologyBuilder'
-import { ObjectExplorer } from '@/pages/ObjectExplorer'
-import { GraphView } from '@/pages/GraphView'
-import { ConnectorManager } from '@/pages/ConnectorManager'
-import { ActionCenter } from '@/pages/ActionCenter'
-import { AiChat } from '@/pages/AiChat'
-import { KnowledgeBase } from '@/pages/KnowledgeBase'
-import { SettingsPage } from '@/pages/SettingsPage'
-import { ApiKeys } from '@/pages/ApiKeys'
-import { SupportPage } from '@/pages/SupportPage'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { ErrorBoundary } from '@/layout/ErrorBoundary'
+import { Layout } from '@/layout/Layout'
+import { ApiError, onSession, renew, type Session } from '@/lib/http'
+import { SessionContext } from '@/lib/session'
+import { Login, SetPassword } from '@/pages/Login'
+import { ErrorBox, Loading } from '@/ui'
+
+const Overview = lazy(() => import('@/pages/Overview'))
+const Objects = lazy(() => import('@/pages/Objects'))
+const ObjectPage = lazy(() => import('@/pages/ObjectPage'))
+const Graph = lazy(() => import('@/pages/Graph'))
+const Screener = lazy(() => import('@/pages/Screener'))
+const Schema = lazy(() => import('@/pages/Schema'))
+const Connectors = lazy(() => import('@/pages/Connectors'))
+const ConnectorPage = lazy(() => import('@/pages/ConnectorPage'))
+const Duplicates = lazy(() => import('@/pages/Duplicates'))
+const Quality = lazy(() => import('@/pages/Quality'))
+const Actions = lazy(() => import('@/pages/Actions'))
+const Workflows = lazy(() => import('@/pages/Workflows'))
+const WorkflowPage = lazy(() => import('@/pages/WorkflowPage'))
+const Agent = lazy(() => import('@/pages/Agent'))
+const Audit = lazy(() => import('@/pages/Audit'))
+const Members = lazy(() => import('@/pages/Members'))
+const ApiKeys = lazy(() => import('@/pages/ApiKeys'))
+const Settings = lazy(() => import('@/pages/Settings'))
+const Privacy = lazy(() => import('@/pages/Privacy'))
+const Operations = lazy(() => import('@/pages/Operations'))
+const Notifications = lazy(() => import('@/pages/Notifications'))
+
+const newQueries = () => new QueryClient({
+  defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false, retry: (count, e) => count < 2 && e instanceof ApiError && (e.status === 0 || e.status >= 502) } },
+})
 
 export default function App() {
+  const [queries] = useState(newQueries)
+  const [session, setSession] = useState<Session | null | undefined>(undefined)
+  const [error, setError] = useState<unknown>(null)
+
+  useEffect(() => {
+    const stop = onSession(next => {
+      if (!next) queries.clear()   // nothing of one person is shown to the next one
+      setSession(next)
+    })
+    renew().catch(setError)
+    return stop
+  }, [queries])
+
+  if (session === undefined) return <main className="m-auto w-96">{error ? <ErrorBox error={error} /> : <Loading />}</main>
   return (
-    <ApolloProvider client={apolloClient}>
+    <QueryClientProvider client={queries}>
       <BrowserRouter>
-        <Layout>
-          <ErrorBoundary>
-            <Routes>
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/ontology" element={<OntologyBuilder />} />
-              <Route path="/objects/:objectType?" element={<ObjectExplorer />} />
-              <Route path="/graph" element={<GraphView />} />
-              <Route path="/connectors" element={<ConnectorManager />} />
-              <Route path="/actions" element={<ActionCenter />} />
-              <Route path="/chat" element={<AiChat />} />
-              <Route path="/knowledge" element={<KnowledgeBase />} />
-              <Route path="/settings" element={<SettingsPage />} />
-              <Route path="/settings/api-keys" element={<ApiKeys />} />
-              <Route path="/support" element={<SupportPage />} />
-            </Routes>
-          </ErrorBoundary>
-        </Layout>
+        <Routes>
+          <Route path="/accept-invitation" element={<SetPassword purpose="invitation" />} />
+          <Route path="/reset-password" element={<SetPassword purpose="reset" />} />
+          {session ? <Route path="*" element={<SessionContext value={session}><SignedIn /></SessionContext>} /> : <Route path="*" element={<Login />} />}
+        </Routes>
       </BrowserRouter>
-    </ApolloProvider>
+    </QueryClientProvider>
+  )
+}
+
+function SignedIn() {
+  return (
+    <Layout>
+      <ErrorBoundary>
+        <Suspense fallback={<Loading />}>
+          <Routes>
+            <Route path="/" element={<Overview />} />
+            <Route path="/browse/:type?" element={<Objects />} />
+            <Route path="/objects/:id" element={<ObjectPage />} />
+            <Route path="/graph/:id" element={<Graph />} />
+            <Route path="/screener" element={<Screener />} />
+            <Route path="/schema" element={<Schema />} />
+            <Route path="/connectors" element={<Connectors />} />
+            <Route path="/connectors/:id" element={<ConnectorPage />} />
+            <Route path="/duplicates" element={<Duplicates />} />
+            <Route path="/quality" element={<Quality />} />
+            <Route path="/actions/:id?" element={<Actions />} />
+            <Route path="/workflows" element={<Workflows />} />
+            <Route path="/workflows/:id" element={<WorkflowPage />} />
+            <Route path="/workflows/:id/runs/:run" element={<WorkflowPage />} />
+            <Route path="/agent" element={<Agent />} />
+            <Route path="/audit" element={<Audit />} />
+            <Route path="/members" element={<Members />} />
+            <Route path="/api-keys" element={<ApiKeys />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/operations" element={<Operations />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/notifications" element={<Notifications />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </ErrorBoundary>
+    </Layout>
   )
 }

@@ -1,78 +1,64 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.nexoai.ontology.core.notification.NotificationChannel;
-import com.nexoai.ontology.core.notification.NotificationDispatcher;
-import com.nexoai.ontology.core.tenant.TenantContext;
-import com.nexoai.ontology.core.workflow.WorkflowContext;
-import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
+import com.nexoai.ontology.core.notification.Channel;
+import com.nexoai.ontology.core.notification.EventType;
+import com.nexoai.ontology.core.notification.NotificationService;
+import com.nexoai.ontology.core.workflow.WorkflowStep;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
- * Workflow step that fans a notification out to one or more channels via
- * {@link NotificationDispatcher} (Slack / Teams / InApp etc., from prod-09).
- *
- * Step config schema:
- *   {
- *     "type":      "NOTIFY",
- *     "title":     "Sync failed",
- *     "body":      "...",
- *     "recipient": "alerts@nexo.ai",
- *     "channels":  ["SLACK", "TEAMS"],
- *     "config":    { "slack": { "webhookUrl": "..." } }
- *   }
- *
- * Returns OK if at least one channel succeeded, FAILED if all failed.
- * Per-channel outcomes go into the step output for run-history visibility.
+ * Informs people of the workspace, on the channels they chose:
+ * {@code {"type": "NOTIFY", "recipients": ["ann@example.com"], "title": "…", "body": "…"}},
+ * or a room: {@code {"type": "NOTIFY", "channel": "SLACK", "webhookUrl": "https://…", "title": "…"}}.
  */
 @Component
 @RequiredArgsConstructor
-public class NotifyStep implements WorkflowStepExecutor {
+class NotifyStep implements WorkflowStep {
 
-    private final NotificationDispatcher dispatcher;
-    private final ObjectMapper mapper;
-
-    @Override public String stepType() { return "NOTIFY"; }
+    private final NotificationService notifications;
 
     @Override
-    public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        JsonNode channelsNode = cfg.path("channels");
-        if (!channelsNode.isArray() || channelsNode.isEmpty()) {
-            return StepResult.fail("missing channels[]");
+    public String type() {
+        return "NOTIFY";
+    }
+
+    @Override
+    public void check(ObjectNode step) {
+        WorkflowStep.required(step, "title");
+        if (step.has("channel")) {
+            if (!Set.of("SLACK", "TEAMS").contains(step.path("channel").asString(""))) throw WorkflowStep.invalid(step, "channel has to be SLACK or TEAMS");
+            WorkflowStep.required(step, "webhookUrl");
+        } else if (!step.path("recipients").isArray() || step.path("recipients").isEmpty()) {
+            throw WorkflowStep.invalid(step, "recipients or channel is required");
         }
-        List<String> channels = new ArrayList<>(channelsNode.size());
-        channelsNode.forEach(n -> channels.add(n.asText()));
+    }
 
-        UUID tenantId = TenantContext.getTenantIdOrNull();
-        if (tenantId == null) {
-            tenantId = new UUID(0L, 0L); // workflow may run in system context
+    @Override
+    public JsonNode execute(ObjectNode step, Context context) {
+        String title = text(step.path("title")), body = text(step.path("body"));
+        ObjectNode output = JsonNodeFactory.instance.objectNode();
+        if (step.has("channel")) {
+            notifications.post(Channel.valueOf(step.path("channel").asString("")), step.path("webhookUrl").asString(""), title, body);
+            return output.put("channel", step.path("channel").asString(""));
         }
+        Set<String> recipients = new TreeSet<>();
+        step.path("recipients").forEach(r -> recipients.add(text(r).trim().toLowerCase()));
+        String object = context.document().path("trigger").path("id").asString("");
+        int informed = notifications.notifyUsers(recipients, EventType.WORKFLOW_MESSAGE, Map.of("title", title, "body", body, "workflow", context.workflow()),
+                object.isEmpty() ? null : "/objects/" + object, null);
+        if (informed == 0) throw new Failure("None of the recipients is a user of this workspace");
+        return output.put("recipients", informed);
+    }
 
-        var req = new NotificationChannel.NotificationRequest(
-                UUID.randomUUID(),
-                tenantId,
-                "workflow",
-                cfg.path("recipient").asText(""),
-                cfg.path("title").asText(""),
-                cfg.path("body").asText(""),
-                ctx.root());
-
-        var outcomes = dispatcher.dispatch(req, channels, cfg.path("config"));
-        boolean anySuccess = outcomes.stream().anyMatch(NotificationDispatcher.DeliveryOutcome::success);
-
-        ObjectNode out = mapper.createObjectNode();
-        out.set("outcomes", mapper.valueToTree(outcomes));
-        out.put("anySuccess", anySuccess);
-
-        return anySuccess
-                ? StepResult.ok(out)
-                : new StepResult("FAILED", out, "all channels failed");
+    private static String text(JsonNode node) {
+        return node.isMissingNode() || node.isNull() ? "" : node.isValueNode() ? node.asString() : node.toString();
     }
 }

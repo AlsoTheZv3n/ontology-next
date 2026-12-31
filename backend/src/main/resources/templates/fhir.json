@@ -1,0 +1,536 @@
+{
+  "id": "fhir",
+  "version": 1,
+  "name": "Clinical data (FHIR R4)",
+  "description": "Patients with encounters, diagnoses, results and prescriptions, for a FHIR server. Only for invented data until docs/adr/0005-medical-data.md is reviewed.",
+  "category": "MEDICAL",
+  "icon": "heart-pulse",
+  "schema": {
+    "objectTypes": [
+      {
+        "apiName": "Patient",
+        "displayName": "Patient",
+        "description": "A person who receives care",
+        "icon": "user",
+        "properties": [
+          {
+            "apiName": "identifier",
+            "displayName": "Patient number",
+            "dataType": "STRING",
+            "description": "Number by which the hospital or practice knows the person",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "familyName",
+            "displayName": "Family name",
+            "dataType": "STRING",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "givenName",
+            "displayName": "Given names",
+            "dataType": "STRING",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "birthDate",
+            "displayName": "Date of birth",
+            "dataType": "DATE",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "birthYear",
+            "displayName": "Year of birth",
+            "dataType": "INTEGER",
+            "description": "For evaluations that do not need the exact date"
+          },
+          {
+            "apiName": "sex",
+            "displayName": "Sex",
+            "dataType": "ENUM",
+            "description": "As the administration recorded it",
+            "enumValues": [
+              "male",
+              "female",
+              "other",
+              "unknown"
+            ]
+          },
+          {
+            "apiName": "diedAt",
+            "displayName": "Died at",
+            "dataType": "DATETIME",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "street",
+            "displayName": "Street",
+            "dataType": "STRING",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "postalCode",
+            "displayName": "Postal code",
+            "dataType": "STRING",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "city",
+            "displayName": "City",
+            "dataType": "STRING",
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "country",
+            "displayName": "Country",
+            "dataType": "STRING",
+            "description": "As the source writes it"
+          },
+          {
+            "apiName": "phone",
+            "displayName": "Phone",
+            "dataType": "STRING",
+            "sensitivity": "IDENTIFYING"
+          }
+        ]
+      },
+      {
+        "apiName": "Practitioner",
+        "displayName": "Practitioner",
+        "description": "A person who provides care",
+        "icon": "stethoscope",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "sensitivity": "IDENTIFYING"
+          },
+          {
+            "apiName": "identifier",
+            "displayName": "Identifier",
+            "dataType": "STRING",
+            "description": "Such as a GLN",
+            "sensitivity": "IDENTIFYING"
+          }
+        ]
+      },
+      {
+        "apiName": "Organization",
+        "displayName": "Organization",
+        "description": "A hospital, practice or laboratory",
+        "icon": "building",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true
+          },
+          {
+            "apiName": "kind",
+            "displayName": "Kind",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "city",
+            "displayName": "City",
+            "dataType": "STRING"
+          }
+        ]
+      },
+      {
+        "apiName": "Encounter",
+        "displayName": "Encounter",
+        "description": "A visit or stay",
+        "icon": "calendar",
+        "properties": [
+          {
+            "apiName": "type",
+            "displayName": "Type",
+            "dataType": "CODED",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "reason",
+            "displayName": "Reason",
+            "dataType": "CODED",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "kind",
+            "displayName": "Class",
+            "dataType": "STRING",
+            "description": "Such as AMB for ambulatory, IMP for inpatient, EMER for emergency"
+          },
+          {
+            "apiName": "status",
+            "displayName": "Status",
+            "dataType": "STRING"
+          },
+          {
+            "apiName": "startedAt",
+            "displayName": "Begin",
+            "dataType": "DATETIME",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "endedAt",
+            "displayName": "End",
+            "dataType": "DATETIME",
+            "sensitivity": "CLINICAL"
+          }
+        ]
+      },
+      {
+        "apiName": "Condition",
+        "displayName": "Condition",
+        "description": "A diagnosis or problem",
+        "icon": "clipboard-list",
+        "properties": [
+          {
+            "apiName": "code",
+            "displayName": "Code",
+            "dataType": "CODED",
+            "description": "Which condition, usually in ICD-10 or SNOMED CT",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "text",
+            "displayName": "Text",
+            "dataType": "STRING",
+            "description": "As it was written",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "clinicalStatus",
+            "displayName": "Clinical status",
+            "dataType": "STRING",
+            "description": "active, recurrence, relapse, inactive, remission or resolved",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "verificationStatus",
+            "displayName": "Verification status",
+            "dataType": "STRING",
+            "description": "Such as confirmed or provisional",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "onsetDate",
+            "displayName": "Since",
+            "dataType": "DATE",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "endDate",
+            "displayName": "Until",
+            "dataType": "DATE",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "recordedDate",
+            "displayName": "Recorded on",
+            "dataType": "DATE",
+            "sensitivity": "CLINICAL"
+          }
+        ]
+      },
+      {
+        "apiName": "Observation",
+        "displayName": "Observation",
+        "description": "A result that is not a number; numbers are values over time of the patient",
+        "icon": "flask-conical",
+        "properties": [
+          {
+            "apiName": "code",
+            "displayName": "Code",
+            "dataType": "CODED",
+            "description": "What was observed, usually in LOINC",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "text",
+            "displayName": "Text",
+            "dataType": "STRING",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "category",
+            "displayName": "Category",
+            "dataType": "STRING",
+            "description": "Such as laboratory, vital-signs or social-history"
+          },
+          {
+            "apiName": "status",
+            "displayName": "Status",
+            "dataType": "STRING",
+            "description": "Such as final or preliminary"
+          },
+          {
+            "apiName": "observedAt",
+            "displayName": "Observed at",
+            "dataType": "DATETIME",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "value",
+            "displayName": "Amount",
+            "dataType": "QUANTITY",
+            "description": "Only for amounts below or above a limit",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "valueCode",
+            "displayName": "Result",
+            "dataType": "CODED",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "valueText",
+            "displayName": "Result as text",
+            "dataType": "STRING",
+            "sensitivity": "CLINICAL"
+          }
+        ]
+      },
+      {
+        "apiName": "MedicationRequest",
+        "displayName": "Prescription",
+        "description": "A medication that was prescribed",
+        "icon": "pill",
+        "properties": [
+          {
+            "apiName": "code",
+            "displayName": "Medication",
+            "dataType": "CODED",
+            "description": "Usually in ATC or RxNorm",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "text",
+            "displayName": "Text",
+            "dataType": "STRING",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "status",
+            "displayName": "Status",
+            "dataType": "STRING",
+            "description": "Such as active, completed or stopped",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "intent",
+            "displayName": "Intent",
+            "dataType": "STRING",
+            "description": "Such as order or plan"
+          },
+          {
+            "apiName": "prescribedOn",
+            "displayName": "Prescribed on",
+            "dataType": "DATE",
+            "sensitivity": "CLINICAL"
+          },
+          {
+            "apiName": "dosage",
+            "displayName": "Dosage",
+            "dataType": "STRING",
+            "description": "As it was written",
+            "sensitivity": "CLINICAL"
+          }
+        ]
+      },
+      {
+        "apiName": "Concept",
+        "displayName": "Code",
+        "description": "An entry of a code system such as ICD-10, ATC, LOINC or SNOMED CT",
+        "icon": "hash",
+        "properties": [
+          {
+            "apiName": "key",
+            "displayName": "Key",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "System and code, separated by a line"
+          },
+          {
+            "apiName": "system",
+            "displayName": "Code system",
+            "dataType": "STRING",
+            "isRequired": true
+          },
+          {
+            "apiName": "code",
+            "displayName": "Code",
+            "dataType": "STRING",
+            "isRequired": true
+          },
+          {
+            "apiName": "display",
+            "displayName": "Meaning",
+            "dataType": "STRING"
+          }
+        ]
+      }
+    ],
+    "linkTypes": [
+      {
+        "apiName": "managed_by",
+        "displayName": "is managed by",
+        "sourceType": "Patient",
+        "targetType": "Organization",
+        "cardinality": "MANY_TO_ONE",
+        "description": "Organisation that keeps the record"
+      },
+      {
+        "apiName": "encounter_of",
+        "displayName": "visit of",
+        "sourceType": "Encounter",
+        "targetType": "Patient",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "encounter_at",
+        "displayName": "took place at",
+        "sourceType": "Encounter",
+        "targetType": "Organization",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "attended_by",
+        "displayName": "was attended by",
+        "sourceType": "Encounter",
+        "targetType": "Practitioner",
+        "cardinality": "MANY_TO_MANY"
+      },
+      {
+        "apiName": "condition_of",
+        "displayName": "condition of",
+        "sourceType": "Condition",
+        "targetType": "Patient",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "diagnosed_in",
+        "displayName": "was diagnosed in",
+        "sourceType": "Condition",
+        "targetType": "Encounter",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "has_code",
+        "displayName": "has the code",
+        "sourceType": "Condition",
+        "targetType": "Concept",
+        "cardinality": "MANY_TO_MANY"
+      },
+      {
+        "apiName": "observation_of",
+        "displayName": "observation of",
+        "sourceType": "Observation",
+        "targetType": "Patient",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "observed_in",
+        "displayName": "was observed in",
+        "sourceType": "Observation",
+        "targetType": "Encounter",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "observes",
+        "displayName": "observes",
+        "sourceType": "Observation",
+        "targetType": "Concept",
+        "cardinality": "MANY_TO_MANY"
+      },
+      {
+        "apiName": "prescribed_to",
+        "displayName": "was prescribed to",
+        "sourceType": "MedicationRequest",
+        "targetType": "Patient",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "prescribed_in",
+        "displayName": "was prescribed in",
+        "sourceType": "MedicationRequest",
+        "targetType": "Encounter",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "prescribed_by",
+        "displayName": "was prescribed by",
+        "sourceType": "MedicationRequest",
+        "targetType": "Practitioner",
+        "cardinality": "MANY_TO_ONE"
+      },
+      {
+        "apiName": "for_medication",
+        "displayName": "is for",
+        "sourceType": "MedicationRequest",
+        "targetType": "Concept",
+        "cardinality": "MANY_TO_MANY"
+      },
+      {
+        "apiName": "narrower_than",
+        "displayName": "is a kind of",
+        "sourceType": "Concept",
+        "targetType": "Concept",
+        "cardinality": "MANY_TO_MANY",
+        "description": "Leads to the more general code; for ICD-10 and ATC the platform knows it from the code itself"
+      }
+    ],
+    "matchRules": {
+      "Patient": {
+        "keys": [
+          {
+            "properties": [
+              "identifier"
+            ],
+            "merge": false
+          }
+        ]
+      },
+      "Practitioner": {
+        "keys": [
+          {
+            "properties": [
+              "identifier"
+            ],
+            "merge": false
+          }
+        ]
+      },
+      "Concept": {
+        "keys": [
+          {
+            "properties": [
+              "key"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "Organization": {
+        "keys": []
+      },
+      "Encounter": {
+        "keys": []
+      },
+      "Condition": {
+        "keys": []
+      },
+      "Observation": {
+        "keys": []
+      },
+      "MedicationRequest": {
+        "keys": []
+      }
+    }
+  }
+}

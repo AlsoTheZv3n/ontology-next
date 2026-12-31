@@ -1,52 +1,69 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.quality.DataQualityService;
-import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.quality.DataQualityService.Report;
+import com.nexoai.ontology.core.quality.DataQualityService.Rule;
+import com.nexoai.ontology.core.quality.DataQualityService.RuleType;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/v1/quality")
+@RequestMapping("/api/v1/quality/{objectType}")
 @RequiredArgsConstructor
 public class DataQualityController {
 
-    private final DataQualityService dataQualityService;
+    public record RuleRequest(@NotBlank String propertyName, @NotNull RuleType ruleType, @Size(max = 500) String value,
+                              @NotBlank @Size(max = 500) String errorMessage) {}
 
-    @GetMapping("/{objectType}/report")
-    public ResponseEntity<Map<String, Object>> getLatestReport(@PathVariable UUID objectType) {
-        UUID tenantId = TenantContext.getTenantId();
-        return ResponseEntity.ok(dataQualityService.getLatestReport(tenantId, objectType));
+    private final DataQualityService quality;
+
+    @GetMapping("/report")
+    @PreAuthorize("hasAuthority('quality:read')")
+    public Report latest(@PathVariable String objectType) {
+        return quality.latest(objectType).orElseThrow(() -> OntologyException.notFound("Report for", objectType));
     }
 
-    @PostMapping("/{objectType}/scan")
-    public ResponseEntity<Map<String, Object>> triggerScan(@PathVariable UUID objectType) {
-        UUID tenantId = TenantContext.getTenantId();
-        Map<String, Object> report = dataQualityService.runQualityReport(tenantId, objectType);
-        return ResponseEntity.status(HttpStatus.CREATED).body(report);
+    @PostMapping("/scan")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    @PreAuthorize("hasAuthority('quality:manage')")
+    public Report scan(@PathVariable String objectType) {
+        return quality.scan(objectType);
     }
 
-    @GetMapping("/{objectType}/rules")
-    public ResponseEntity<List<Map<String, Object>>> listRules(@PathVariable UUID objectType) {
-        return ResponseEntity.ok(dataQualityService.getRules(objectType));
+    @GetMapping("/rules")
+    @PreAuthorize("hasAuthority('quality:read')")
+    public List<Rule> rules(@PathVariable String objectType) {
+        return quality.rules(objectType);
     }
 
-    @PostMapping("/{objectType}/rules")
-    @SuppressWarnings("unchecked")
-    public ResponseEntity<Map<String, Object>> addRule(@PathVariable UUID objectType,
-                                                        @RequestBody Map<String, Object> request) {
-        String propertyName = (String) request.get("propertyName");
-        String ruleType = (String) request.get("ruleType");
-        String ruleConfig = request.get("ruleConfig") != null ? request.get("ruleConfig").toString() : null;
-        String errorMessage = (String) request.get("errorMessage");
+    @PostMapping("/rules")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAuthority('quality:manage')")
+    public Rule addRule(@PathVariable String objectType, @Valid @RequestBody RuleRequest r) {
+        return quality.addRule(objectType, r.propertyName(), r.ruleType(), r.value(), r.errorMessage());
+    }
 
-        Map<String, Object> rule = dataQualityService.addRule(objectType, propertyName, ruleType,
-                ruleConfig, errorMessage);
-        return ResponseEntity.status(HttpStatus.CREATED).body(rule);
+    @DeleteMapping("/rules/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAuthority('quality:manage')")
+    public void deleteRule(@PathVariable String objectType, @PathVariable UUID id) {
+        quality.deleteRule(objectType, id);
     }
 }

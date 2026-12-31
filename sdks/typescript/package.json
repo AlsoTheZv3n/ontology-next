@@ -1,22 +1,27 @@
 {
   "name": "@nexoai/ontology-sdk",
-  "version": "0.1.0",
-  "description": "TypeScript client for the NEXO Ontology Fabric REST + GraphQL API",
+  "version": "0.2.0",
+  "description": "TypeScript client for the NEXO Ontology platform, with a generator for typed ontologies",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "src"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" }
+  },
+  "bin": { "nexo-generate": "dist/cli/generate.js" },
+  "files": ["dist"],
   "scripts": {
     "build": "tsc",
-    "test": "vitest run",
-    "test:e2e": "vitest run --config vitest.e2e.config.ts"
+    "prepare": "tsc",
+    "test": "npm run build && vitest run",
+    "test:contract": "npm run build && vitest run --dir contract"
   },
   "devDependencies": {
-    "typescript": "^5.4.0",
-    "vitest": "^1.6.0"
+    "@types/node": "^22.10.0",
+    "graphql": "^16.9.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
   },
-  "engines": {
-    "node": ">=18"
-  },
+  "engines": { "node": ">=18.19" },
   "license": "MIT"
 }

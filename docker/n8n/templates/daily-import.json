@@ -3,45 +3,84 @@
   "nodes": [
     {
       "parameters": {
-        "rule": { "interval": [{ "field": "hours", "hoursInterval": 24 }] }
+        "rule": {
+          "interval": [
+            {
+              "field": "days"
+            }
+          ]
+        }
       },
-      "name": "Daily Trigger",
+      "name": "Every day",
       "type": "n8n-nodes-base.scheduleTrigger",
-      "position": [250, 300]
+      "typeVersion": 1.2,
+      "position": [
+        250,
+        300
+      ]
     },
     {
       "parameters": {
-        "url": "https://api.example.com/data",
-        "method": "GET",
-        "authentication": "headerAuth",
+        "url": "https://api.example.com/customers",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": false
+            }
+          }
+        }
+      },
+      "name": "Read the source",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        450,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://backend:8081/api/v1/inbound/n8n/bulk/Customer",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($input.all().map(i => ({externalId: String(i.json.id), name: i.json.name}))) }}",
         "options": {}
       },
-      "name": "Fetch External API",
+      "executeOnce": true,
+      "name": "Write to the ontology",
       "type": "n8n-nodes-base.httpRequest",
-      "position": [450, 300]
-    },
-    {
-      "parameters": {
-        "url": "http://nexo-backend:8081/api/v1/inbound/n8n/bulk/Customer",
-        "method": "POST",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            { "name": "X-N8N-Webhook-Secret", "value": "={{$env.NEXO_WEBHOOK_SECRET}}" },
-            { "name": "Content-Type", "value": "application/json" }
-          ]
-        },
-        "sendBody": true,
-        "bodyContentType": "json",
-        "jsonBody": "={{JSON.stringify($json)}}"
-      },
-      "name": "Bulk Import to Ontology",
-      "type": "n8n-nodes-base.httpRequest",
-      "position": [650, 300]
+      "typeVersion": 4.2,
+      "position": [
+        650,
+        300
+      ]
     }
   ],
   "connections": {
-    "Daily Trigger": { "main": [[{ "node": "Fetch External API", "type": "main", "index": 0 }]] },
-    "Fetch External API": { "main": [[{ "node": "Bulk Import to Ontology", "type": "main", "index": 0 }]] }
+    "Every day": {
+      "main": [
+        [
+          {
+            "node": "Read the source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read the source": {
+      "main": [
+        [
+          {
+            "node": "Write to the ontology",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   }
 }

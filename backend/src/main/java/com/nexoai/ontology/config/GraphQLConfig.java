@@ -1,5 +1,7 @@
 package com.nexoai.ontology.config;
 
+import graphql.analysis.MaxQueryComplexityInstrumentation;
+import graphql.analysis.MaxQueryDepthInstrumentation;
 import graphql.language.*;
 import graphql.schema.*;
 import org.springframework.context.annotation.Bean;
@@ -20,6 +22,19 @@ public class GraphQLConfig {
         return wiringBuilder -> wiringBuilder
                 .scalar(jsonScalar())
                 .scalar(dateTimeScalar());
+    }
+
+    /** Deep enough for introspection, too shallow for a query that walks the whole graph. */
+    @Bean
+    public MaxQueryDepthInstrumentation maxQueryDepth() {
+        return new MaxQueryDepthInstrumentation(15);
+    }
+
+    /** Every field counts one, and fields below {@code linkedObjects} count per level. */
+    @Bean
+    public MaxQueryComplexityInstrumentation maxQueryComplexity() {
+        return new MaxQueryComplexityInstrumentation(1_000, (environment, childComplexity) ->
+                1 + childComplexity * (environment.getField().getName().equals("linkedObjects") ? 5 : 1));
     }
 
     private GraphQLScalarType jsonScalar() {

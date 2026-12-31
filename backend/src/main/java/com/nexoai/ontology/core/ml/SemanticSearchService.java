@@ -1,102 +1,53 @@
 package com.nexoai.ontology.core.ml;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectTypeRepository;
-import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.object.ObjectStore;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import javax.sql.DataSource;
-import java.sql.*;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+/** Finds the objects whose text is closest in meaning to a query. */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class SemanticSearchService {
 
-    private final EmbeddingService embeddingService;
-    private final DataSource dataSource;
-    private final JpaObjectTypeRepository objectTypeRepository;
-    private final ObjectMapper objectMapper;
+    public static final int MAX_RESULTS = 100;
 
-    public List<SemanticSearchResult> search(String query, String objectType, int limit, float minSimilarity) {
-        // 1. Query embedden
-        float[] queryEmbedding = embeddingService.embed(query);
+    /** @param similarity cosine similarity, 1 for the same direction */
+    public record Hit(OntologyObject object, double similarity) {}
 
-        // 2. ObjectType ID aufloesen
-        UUID objectTypeId = objectTypeRepository.findByIsActiveTrue().stream()
-                .filter(ot -> ot.getApiName().equals(objectType))
-                .findFirst()
-                .map(ot -> ot.getId())
-                .orElseThrow(() -> new OntologyException("ObjectType not found: " + objectType));
+    private record Scored(UUID id, double similarity) {}
 
-        // 3. pgvector Nearest-Neighbor Search via parameterized JDBC (Fix 09)
-        String embeddingStr = arrayToVectorString(queryEmbedding);
+    private final EmbeddingService embeddings;
+    private final SchemaCatalog schema;
+    private final ObjectStore objects;
+    private final JdbcTemplate jdbc;
 
-        String sql = "SELECT o.id, o.properties, o.created_at, " +
-                "1 - (o.embedding <=> CAST(? AS vector)) AS similarity " +
-                "FROM ontology_objects o " +
-                "WHERE o.object_type_id = ? " +
-                "AND o.embedding IS NOT NULL " +
-                "AND 1 - (o.embedding <=> CAST(? AS vector)) >= ? " +
-                "ORDER BY o.embedding <=> CAST(? AS vector) " +
-                "LIMIT ?";
-
-        List<SemanticSearchResult> results = new ArrayList<>();
-        try (Connection conn = dataSource.getConnection();
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
-
-            stmt.setObject(1, embeddingStr, Types.OTHER);
-            stmt.setObject(2, objectTypeId, Types.OTHER);
-            stmt.setObject(3, embeddingStr, Types.OTHER);
-            stmt.setFloat(4, minSimilarity);
-            stmt.setObject(5, embeddingStr, Types.OTHER);
-            stmt.setInt(6, limit);
-
-            try (ResultSet rs = stmt.executeQuery()) {
-                while (rs.next()) {
-                    JsonNode props;
-                    try {
-                        props = objectMapper.readTree(rs.getString("properties"));
-                    } catch (Exception e) {
-                        props = objectMapper.createObjectNode();
-                    }
-                    results.add(new SemanticSearchResult(
-                            UUID.fromString(rs.getString("id")),
-                            objectType,
-                            props,
-                            rs.getFloat("similarity"),
-                            rs.getTimestamp("created_at") != null ? rs.getTimestamp("created_at").toInstant() : null
-                    ));
-                }
-            }
-        } catch (SQLException e) {
-            log.error("Semantic search SQL failed: {}", e.getMessage());
-            throw new OntologyException("Semantic search failed: " + e.getMessage());
+    @Transactional(readOnly = true)
+    public List<Hit> search(String query, String objectType, int limit, double minSimilarity) {
+        UUID typeId = schema.type(objectType).id();
+        String vector = EmbeddingJob.vector(embeddings.embed(query));
+        // The index returns neighbours of all tenants and types; continue until enough of them pass the filters
+        jdbc.query("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)", rs -> { });
+        List<Scored> scored = jdbc.query("""
+                SELECT id, 1 - (embedding <=> ?::vector) AS similarity FROM ontology_objects
+                 WHERE object_type_id = ? AND deleted_at IS NULL AND embedding IS NOT NULL AND embedding_model = ?
+                 ORDER BY embedding <=> ?::vector LIMIT ?
+                """, (rs, i) -> new Scored(rs.getObject("id", UUID.class), rs.getDouble("similarity")),
+                vector, typeId, embeddings.getModelName(), vector, Math.clamp(limit, 1, MAX_RESULTS));
+        Map<UUID, OntologyObject> found = objects.byIds(scored.stream().map(Scored::id).toList());
+        List<Hit> hits = new ArrayList<>();
+        for (Scored s : scored) {
+            OntologyObject object = found.get(s.id());
+            if (object != null && s.similarity() >= minSimilarity) hits.add(new Hit(object, s.similarity()));
         }
-
-        log.info("Semantic search for '{}' in {} returned {} results", query, objectType, results.size());
-        return results;
+        return hits;
     }
-
-    private String arrayToVectorString(float[] embedding) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < embedding.length; i++) {
-            if (i > 0) sb.append(",");
-            sb.append(embedding[i]);
-        }
-        sb.append("]");
-        return sb.toString();
-    }
-
-    public record SemanticSearchResult(
-            UUID id,
-            String objectType,
-            JsonNode properties,
-            float similarity,
-            java.time.Instant createdAt
-    ) {}
 }

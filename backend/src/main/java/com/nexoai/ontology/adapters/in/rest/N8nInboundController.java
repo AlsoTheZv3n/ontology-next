@@ -1,136 +1,81 @@
 package com.nexoai.ontology.adapters.in.rest;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
-import com.nexoai.ontology.core.service.object.OntologyObjectService;
+import com.nexoai.ontology.core.exception.ErrorCode;
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.object.ChangeSource;
+import com.nexoai.ontology.core.object.ObjectWriter;
+import com.nexoai.ontology.core.object.ObjectWriter.Rejection;
+import com.nexoai.ontology.core.object.ObjectWriter.SourceRecord;
+import com.nexoai.ontology.core.object.ObjectWriter.UpsertResult;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.node.ObjectNode;
 
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+/**
+ * Entry points for n8n workflows, called with an API key that has the scope {@code objects:write}.
+ * A record is a flat JSON object; its {@code externalId}, if present, identifies the object.
+ */
 @RestController
 @RequestMapping("/api/v1/inbound/n8n")
 @RequiredArgsConstructor
-@Slf4j
 public class N8nInboundController {
 
-    private final OntologyObjectService objectService;
-    private final ObjectMapper objectMapper;
+    private static final ChangeSource SOURCE = ChangeSource.system("n8n");
+    private static final int MAX_RECORDS = 1_000;
 
-    @Value("${nexo.n8n.webhook-secret:nexo-n8n-secret}")
-    private String webhookSecret;
+    private final ObjectWriter writer;
+    private final SchemaCatalog schema;
 
-    /**
-     * n8n creates or upserts a single object in the ontology.
-     * If the payload contains an "externalId" field, it will attempt to find and update
-     * an existing object with that externalId before creating a new one (Fix 10b).
-     */
+    public record WrittenObject(UUID id, long version) {}
+
+    public record BulkResult(int created, int updated, int unchanged, List<Rejection> failed) {}
+
     @PostMapping("/objects/{objectType}")
-    public ResponseEntity<Map<String, Object>> createObjectFromN8n(
-            @PathVariable String objectType,
-            @RequestBody Map<String, Object> properties,
-            @RequestHeader(value = "X-N8N-Webhook-Secret", required = false) String secret) {
-
-        validateWebhookSecret(secret);
-
-        // Fix 10b: Check for externalId in payload for upsert
-        String externalId = properties.get("externalId") != null
-                ? properties.get("externalId").toString() : null;
-
-        OntologyObject result;
-        HttpStatus status;
-
-        if (externalId != null) {
-            // Try to find existing object by externalId and update it
-            var existing = objectService.findByExternalId(externalId);
-            if (existing.isPresent()) {
-                JsonNode propsNode = objectMapper.valueToTree(properties);
-                result = objectService.updateObjectProperties(existing.get().getId(), propsNode);
-                status = HttpStatus.OK;
-                log.info("Object upserted (updated) via n8n webhook: {} / externalId={}", objectType, externalId);
-            } else {
-                JsonNode propsNode = objectMapper.valueToTree(properties);
-                result = objectService.createObject(objectType, propsNode);
-                status = HttpStatus.CREATED;
-                log.info("Object upserted (created) via n8n webhook: {} / externalId={}", objectType, externalId);
-            }
-        } else {
-            JsonNode propsNode = objectMapper.valueToTree(properties);
-            result = objectService.createObject(objectType, propsNode);
-            status = HttpStatus.CREATED;
-            log.info("Object created via n8n webhook: {} / {}", objectType, result.getId());
-        }
-
-        Map<String, Object> response = new HashMap<>();
-        response.put("id", result.getId().toString());
-        response.put("objectType", result.getObjectTypeName());
-        response.put("properties", result.getProperties());
-        response.put("createdAt", result.getCreatedAt());
-        return ResponseEntity.status(status).body(response);
+    @PreAuthorize("hasAuthority('objects:write')")
+    public ResponseEntity<WrittenObject> write(@PathVariable String objectType, @RequestBody ObjectNode record) {
+        String externalId = externalId(record);
+        OntologyObject object = externalId == null ? writer.create(objectType, record, SOURCE)
+                : writer.upsert(objectType, null, new SourceRecord(externalId, record), SOURCE);
+        return ResponseEntity.status(object.getVersion() == 1 ? HttpStatus.CREATED : HttpStatus.OK)
+                .body(new WrittenObject(object.getId(), object.getVersion()));
     }
 
-    /**
-     * n8n sends a callback after workflow completion to update object properties.
-     */
+    /** The result of a workflow that an action started. */
     @PostMapping("/callback/{objectId}")
-    public ResponseEntity<Void> handleN8nCallback(
-            @PathVariable UUID objectId,
-            @RequestBody Map<String, Object> payload,
-            @RequestHeader(value = "X-N8N-Webhook-Secret", required = false) String secret) {
-
-        validateWebhookSecret(secret);
-
-        @SuppressWarnings("unchecked")
-        Map<String, Object> updatedProperties = (Map<String, Object>) payload.get("updatedProperties");
-        if (updatedProperties != null) {
-            JsonNode propsNode = objectMapper.valueToTree(updatedProperties);
-            objectService.updateObjectProperties(objectId, propsNode);
-            log.info("Object {} updated via n8n callback", objectId);
-        }
-
-        return ResponseEntity.ok().build();
+    @PreAuthorize("hasAuthority('objects:write')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void callback(@PathVariable UUID objectId, @RequestBody ObjectNode properties) {
+        writer.update(objectId, properties, null, SOURCE);
     }
 
-    /**
-     * n8n sends a bulk of objects for upsert (e.g. after scraping/ETL).
-     */
+    /** Every record needs an {@code externalId}. Those that do not fit are reported; the others are written. */
     @PostMapping("/bulk/{objectType}")
-    public ResponseEntity<Map<String, Object>> bulkImportFromN8n(
-            @PathVariable String objectType,
-            @RequestBody List<Map<String, Object>> records,
-            @RequestHeader(value = "X-N8N-Webhook-Secret", required = false) String secret) {
-
-        validateWebhookSecret(secret);
-
-        int created = 0, failed = 0;
-        for (Map<String, Object> record : records) {
-            try {
-                JsonNode propsNode = objectMapper.valueToTree(record);
-                objectService.createObject(objectType, propsNode);
-                created++;
-            } catch (Exception e) {
-                log.warn("Failed to upsert record from n8n: {}", e.getMessage());
-                failed++;
-            }
+    @PreAuthorize("hasAuthority('objects:write')")
+    public BulkResult bulk(@PathVariable String objectType, @RequestBody List<ObjectNode> records) {
+        if (records.size() > MAX_RECORDS) {
+            throw new OntologyException(ErrorCode.VALIDATION_FAILED, "At most " + MAX_RECORDS + " records per request");
         }
-
-        log.info("n8n bulk import for {}: {} created, {} failed", objectType, created, failed);
-        return ResponseEntity.ok(Map.of(
-                "created", created,
-                "updated", 0,
-                "failed", failed
-        ));
+        UpsertResult result = writer.upsertAll(schema.type(objectType), null,
+                records.stream().map(r -> new SourceRecord(externalId(r), r)).toList(), null, false, SOURCE);
+        return new BulkResult(result.created(), result.updated(), result.unchanged(), result.rejected());
     }
 
-    private void validateWebhookSecret(String secret) {
-        if (secret == null || !webhookSecret.equals(secret)) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid webhook secret");
-        }
+    private static String externalId(ObjectNode record) {
+        var id = record.remove("externalId");
+        return id == null || id.isNull() ? null : id.asString();
     }
 }

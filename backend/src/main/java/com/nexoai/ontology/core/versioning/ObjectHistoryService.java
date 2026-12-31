@@ -1,115 +1,80 @@
 package com.nexoai.ontology.core.versioning;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.nexoai.ontology.adapters.out.persistence.entity.ObjectHistoryEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaObjectHistoryRepository;
-import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.exception.OntologyException;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
-import java.util.*;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 
+/** Earlier states of objects. They are written by {@code ObjectWriter} with every change. */
 @Service
 @RequiredArgsConstructor
-@Slf4j
-@Transactional
+@Transactional(readOnly = true)
 public class ObjectHistoryService {
 
-    private final JpaObjectHistoryRepository historyRepository;
-    private final ObjectMapper objectMapper;
+    public record Entry(UUID id, String operation, long version, int schemaVersion, JsonNode properties,
+                        Instant validFrom, Instant validTo, String changeSource, String changedBy) {}
 
-    public void createSnapshot(UUID objectId, String properties, int schemaVersion,
-                                String changeSource, String changedBy) {
-        // Close current snapshot
-        historyRepository.closeCurrentSnapshot(objectId, Instant.now());
+    /** {@code changed} maps a property to its value before and after. */
+    public record Difference(ObjectNode added, ObjectNode removed, ObjectNode changed) {}
 
-        // Open new snapshot
-        historyRepository.save(ObjectHistoryEntity.builder()
-                .objectId(objectId)
-                .tenantId(TenantContext.getTenantId())
-                .schemaVersion(schemaVersion)
-                .properties(properties)
-                .txFrom(Instant.now())
-                .validFrom(Instant.now())
-                .changeSource(changeSource)
-                .changedBy(changedBy)
-                .build());
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+
+    public List<Entry> history(UUID objectId, int limit) {
+        List<Entry> entries = jdbc.query("SELECT * FROM object_history WHERE object_id = ?"
+                + " ORDER BY valid_from DESC, object_version DESC LIMIT ?", (rs, i) -> new Entry(rs.getObject("id", UUID.class),
+                rs.getString("operation"), rs.getLong("object_version"), rs.getInt("schema_version"),
+                mapper.readTree(rs.getString("properties")), rs.getObject("valid_from", OffsetDateTime.class).toInstant(),
+                Optional.ofNullable(rs.getObject("valid_to", OffsetDateTime.class)).map(OffsetDateTime::toInstant).orElse(null),
+                rs.getString("change_source"), rs.getString("changed_by")), objectId, Math.clamp(limit, 1, 200));
+        if (entries.isEmpty()) throw OntologyException.notFound("Object", objectId);
+        return entries;
     }
 
-    @Transactional(readOnly = true)
-    public List<Map<String, Object>> getObjectHistory(UUID objectId, int limit) {
-        var entries = historyRepository.findByObjectIdOrderByTxFromDesc(objectId, PageRequest.of(0, limit));
-        return entries.stream().map(e -> {
-            Map<String, Object> map = new LinkedHashMap<>();
-            map.put("id", e.getId().toString());
-            map.put("schemaVersion", e.getSchemaVersion());
-            map.put("properties", parseJson(e.getProperties()));
-            map.put("validFrom", e.getValidFrom());
-            map.put("validTo", e.getValidTo());
-            map.put("changeSource", e.getChangeSource() != null ? e.getChangeSource() : "unknown");
-            map.put("changedBy", e.getChangedBy() != null ? e.getChangedBy() : "unknown");
-            return map;
-        }).toList();
+    /** The object as it was at a point in time; empty if it did not exist then. */
+    public Optional<OntologyObject> asOf(UUID objectId, Instant at) {
+        return jdbc.query("""
+                SELECT h.*, o.object_type_id, t.api_name, o.created_at FROM object_history h
+                  JOIN ontology_objects o ON o.id = h.object_id JOIN object_types t ON t.id = o.object_type_id
+                 WHERE h.object_id = ? AND h.valid_from <= ? AND (h.valid_to IS NULL OR h.valid_to > ?)
+                   AND h.operation <> 'DELETE'
+                 ORDER BY h.valid_from DESC LIMIT 1
+                """, (rs, i) -> OntologyObject.builder().id(objectId)
+                .objectTypeId(rs.getObject("object_type_id", UUID.class)).objectTypeName(rs.getString("api_name"))
+                .properties(mapper.readTree(rs.getString("properties"))).version(rs.getLong("object_version"))
+                .schemaVersion(rs.getInt("schema_version"))
+                .createdAt(rs.getObject("created_at", OffsetDateTime.class).toInstant())
+                .updatedAt(rs.getObject("valid_from", OffsetDateTime.class).toInstant()).build(),
+                objectId, at.atOffset(ZoneOffset.UTC), at.atOffset(ZoneOffset.UTC)).stream().findFirst();
     }
 
-    @Transactional(readOnly = true)
-    public Map<String, Object> getObjectAsOf(UUID objectId, Instant asOf) {
-        return historyRepository.findByObjectIdAndValidTime(objectId, asOf)
-                .map(e -> {
-                    Map<String, Object> map = new LinkedHashMap<>();
-                    map.put("id", objectId.toString());
-                    map.put("objectType", "");
-                    map.put("properties", parseJson(e.getProperties()));
-                    map.put("createdAt", e.getValidFrom());
-                    map.put("updatedAt", e.getTxFrom());
-                    return map;
-                })
-                .orElse(null);
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> diffObject(UUID objectId, Instant from, Instant to) {
-        var beforeEntry = historyRepository.findByObjectIdAndValidTime(objectId, from);
-        var afterEntry = historyRepository.findByObjectIdAndValidTime(objectId, to);
-
-        JsonNode before = beforeEntry.map(e -> parseJson(e.getProperties())).orElse(objectMapper.createObjectNode());
-        JsonNode after = afterEntry.map(e -> parseJson(e.getProperties())).orElse(objectMapper.createObjectNode());
-
-        ObjectNode added = objectMapper.createObjectNode();
-        ObjectNode removed = objectMapper.createObjectNode();
-        ObjectNode changed = objectMapper.createObjectNode();
-
-        // Find added and changed
-        after.fieldNames().forEachRemaining(field -> {
-            if (!before.has(field)) {
-                added.set(field, after.get(field));
-            } else if (!before.get(field).equals(after.get(field))) {
-                ObjectNode diff = objectMapper.createObjectNode();
-                diff.set("before", before.get(field));
-                diff.set("after", after.get(field));
-                changed.set(field, diff);
+    public Difference difference(UUID objectId, Instant from, Instant to) {
+        JsonNode before = asOf(objectId, from).map(OntologyObject::getProperties).orElseGet(mapper::createObjectNode);
+        JsonNode after = asOf(objectId, to).map(OntologyObject::getProperties).orElseGet(mapper::createObjectNode);
+        Difference difference = new Difference(mapper.createObjectNode(), mapper.createObjectNode(), mapper.createObjectNode());
+        after.properties().forEach(e -> {
+            JsonNode earlier = before.get(e.getKey());
+            if (earlier == null) {
+                difference.added().set(e.getKey(), e.getValue());
+            } else if (!earlier.equals(e.getValue())) {
+                difference.changed().putObject(e.getKey()).<ObjectNode>set("before", earlier).set("after", e.getValue());
             }
         });
-
-        // Find removed
-        before.fieldNames().forEachRemaining(field -> {
-            if (!after.has(field)) {
-                removed.set(field, before.get(field));
-            }
+        before.properties().forEach(e -> {
+            if (!after.has(e.getKey())) difference.removed().set(e.getKey(), e.getValue());
         });
-
-        return Map.of("added", added, "removed", removed, "changed", changed);
-    }
-
-    private JsonNode parseJson(String json) {
-        if (json == null) return objectMapper.createObjectNode();
-        try { return objectMapper.readTree(json); }
-        catch (Exception e) { return objectMapper.createObjectNode(); }
+        return difference;
     }
 }

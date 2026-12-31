@@ -1,0 +1,7 @@
+{"model":"model-1","max_tokens":1000,"messages":[
+  {"role":"system","content":"Be brief."},
+  {"role":"user","content":"How many customers?"},
+  {"role":"assistant","content":"","tool_calls":[{"id":"call_01","type":"function","function":{"name":"count","arguments":"{\"type\":\"Customer\"}"}},{"id":"call_02","type":"function","function":{"name":"count","arguments":"{\"type\":\"Order\"}"}}]},
+  {"role":"tool","content":"{\"data\":42}","tool_call_id":"call_01"},
+  {"role":"tool","content":"{\"data\":7}","tool_call_id":"call_02"}],
+ "tools":[{"type":"function","function":{"name":"count","description":"Counts objects","parameters":{"type":"object","properties":{"type":{"type":"string"}},"required":["type"]}}}]}

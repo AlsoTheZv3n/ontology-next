@@ -1,0 +1,25 @@
+# On top of ../docker-compose.yml: services that stand in for the outside world. Started by run.py.
+services:
+  stubs:
+    image: python:3.13-alpine
+    command: ["python", "/stubs/server.py"]
+    volumes:
+      - ./e2e/stubs:/stubs:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/health"]
+      interval: 2s
+      timeout: 2s
+      retries: 20
+
+  backend:
+    environment:
+      NEXO_LLM_PROVIDER: anthropic
+      ANTHROPIC_BASE_URL: http://stubs:9000
+      ANTHROPIC_API_KEY: none
+      ANTHROPIC_MODEL: scripted
+      NEXO_LLM_INPUT_PRICE: "3"
+      NEXO_LLM_OUTPUT_PRICE: "15"
+      OUTBOUND_ALLOWED_PRIVATE_HOSTS: stubs,fhir
+    depends_on:
+      stubs:
+        condition: service_healthy

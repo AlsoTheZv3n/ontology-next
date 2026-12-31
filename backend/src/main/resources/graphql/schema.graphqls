@@ -2,49 +2,60 @@ scalar JSON
 scalar DateTime
 
 type Query {
-    # Object Queries
-    searchObjects(objectType: String!, filter: FilterInput, pagination: PaginationInput): ObjectPage!
+    # Objects
+    searchObjects(objectType: String!, filter: [FilterInput!], sort: SortInput, pagination: PaginationInput): ObjectPage!
     getObject(id: ID!): OntologyObject
-    traverseLinks(objectId: ID!, linkType: String!, depth: Int): [OntologyObject!]!
+    "Objects reachable over links of one type, nearest first. The depth is limited to 5."
+    traverseLinks(objectId: ID!, linkType: String!, direction: LinkDirection = OUTGOING, depth: Int = 1): [OntologyObject!]!
+    "One entry, or one per value of groupBy, largest groups first (at most 200)."
+    aggregateObjects(objectType: String!, operation: AggregateOperation!, property: String, groupBy: String, filter: [FilterInput!]): [AggregateResult!]!
+    semanticSearch(query: String!, objectType: String!, limit: Int = 10, minSimilarity: Float = 0.0): [SemanticSearchResult!]!
 
-    # Ontology Schema Queries
+    # Graph
+    loadObjectGraph(rootObjectId: ID!, depth: Int = 2, linkTypeFilter: [String!]): GraphData!
+    "A shortest path over links of any type, or an empty list."
+    findPath(fromObjectId: ID!, toObjectId: ID!, maxHops: Int = 5): [GraphNode!]!
+
+    # Schema
     getObjectType(apiName: String!): ObjectTypeSchema
     getAllObjectTypes: [ObjectTypeSchema!]!
     getLinkTypes(sourceObjectType: String): [LinkTypeSchema!]!
-
-    # Action Queries
-    getActionLog(objectId: ID, limit: Int): [ActionLogEntry!]!
-    getActionTypes(objectType: String): [ActionTypeSchema!]!
-
-    # ML Queries
-    semanticSearch(query: String!, objectType: String!, limit: Int = 10, minSimilarity: Float = 0.0): [SemanticSearchResult!]!
-    extractProperties(rawText: String!, targetObjectType: String!): JSON!
-
-    # Graph Queries
-    loadObjectGraph(rootObjectId: ID!, depth: Int = 2, linkTypeFilter: [String!]): GraphData!
-    findPath(fromObjectId: ID!, toObjectId: ID!, maxHops: Int = 5): [GraphNode!]
-
-    # Schema Versioning + Object History
+    "What can be measured over time, for objects of one type or of all."
+    getMetrics(objectType: String): [MetricSchema!]!
     getSchemaVersions(objectTypeApiName: String!): [SchemaVersion!]!
+
+    # History
     getObjectHistory(objectId: ID!, limit: Int = 20): [ObjectHistoryEntry!]!
     getObjectAsOf(objectId: ID!, asOf: DateTime!): OntologyObject
     diffObject(objectId: ID!, from: DateTime!, to: DateTime!): ObjectDiff!
 
-    # Agent
+    # Actions
+    getActionTypes(objectType: String): [ActionTypeSchema!]!
+    getActionLog(objectId: ID, limit: Int = 50): [ActionLogEntry!]!
+    getPendingActions(limit: Int = 50): [ActionLogEntry!]!
+
+    # Text and agent
+    extractProperties(rawText: String!, targetObjectType: String!): JSON!
     getAgentAuditLog(limit: Int = 50): [AgentAuditEntry!]!
 }
 
 type Mutation {
-    # Actions (einziger Write-Path)
-    executeAction(actionType: String!, objectId: ID, params: JSON!): ActionResult!
+    # Direct changes. Every change is validated, versioned and recorded.
     createObject(objectType: String!, properties: JSON!): OntologyObject!
-    deleteObject(objectType: String!, objectId: ID!): Boolean!
+    "Changes the given properties; null removes one. Fails with CONFLICT if expectedVersion is outdated."
+    updateObject(objectId: ID!, properties: JSON!, expectedVersion: Int): OntologyObject!
+    deleteObject(objectId: ID!, expectedVersion: Int): Boolean!
+    "If the link exists, the given properties are changed."
+    createLink(linkType: String!, sourceId: ID!, targetId: ID!, properties: JSON): ObjectLink!
+    deleteLink(linkType: String!, sourceId: ID!, targetId: ID!): Boolean!
 
-    # Ontology Management
+    # Governed changes
+    executeAction(actionType: String!, objectId: ID, params: JSON!): ActionResult!
+    decideAction(id: ID!, approved: Boolean!, comment: String): ActionResult!
     registerActionType(input: RegisterActionTypeInput!): ActionTypeSchema!
 
-    # Agent Chat
-    agentChat(sessionId: ID, message: String!): AgentResponse!
-    confirmAgentAction(sessionId: ID!, approvalId: ID!, approved: Boolean!): AgentResponse!
+    # Agent
     startAgentSession: AgentSession!
+    agentChat(sessionId: ID, message: String!): AgentResponse!
+    confirmAgentAction(sessionId: ID!, approvalId: ID!, approved: Boolean!): ActionResult!
 }

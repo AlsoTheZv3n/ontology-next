@@ -1,10 +1,15 @@
 package com.nexoai.ontology.adapters.out.persistence.entity;
 
+import com.nexoai.ontology.core.schema.TypeDefinition;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.TenantId;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.*;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Entity
@@ -20,7 +25,11 @@ public class LinkTypeEntity {
     @GeneratedValue(strategy = GenerationType.AUTO)
     private UUID id;
 
-    @Column(name = "api_name", unique = true, nullable = false, length = 100)
+    @TenantId
+    @Column(name = "tenant_id", nullable = false, updatable = false)
+    private UUID tenantId;
+
+    @Column(name = "api_name", nullable = false, length = 100)
     private String apiName;
 
     @Column(name = "display_name", nullable = false)
@@ -36,6 +45,10 @@ public class LinkTypeEntity {
     private String cardinality;
 
     private String description;
+
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(nullable = false, columnDefinition = "jsonb")
+    private List<TypeDefinition.Property> properties;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)

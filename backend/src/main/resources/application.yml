@@ -4,31 +4,72 @@ spring:
 
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5434/nexo_ontology}
-    username: ${DB_USERNAME:nexo}
-    password: ${DB_PASSWORD:nexo_secret}
+    # Runtime role. Must not bypass row-level security (checked at startup).
+    username: ${DB_USERNAME:nexo_app}
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      data-source-properties:
+        # Batches of inserts travel as one statement
+        reWriteBatchedInserts: true
+
+  jackson:
+    deserialization:
+      # Optional boolean and number fields may be left out of a request
+      fail-on-null-for-primitives: false
+      # Amounts must not pass through binary floating point
+      use-big-decimal-for-floats: true
 
   jpa:
     hibernate:
       ddl-auto: validate
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.PostgreSQLDialect
     open-in-view: false
 
   flyway:
     enabled: true
     locations: classpath:db/migration
+    # Owner role, used for migrations only
+    url: ${spring.datasource.url}
+    user: ${DB_MIGRATION_USERNAME:nexo}
+    password: ${DB_MIGRATION_PASSWORD:}
+
+  task:
+    scheduling:
+      pool:
+        size: 4
+
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_AUTH:true}
+      mail.smtp.starttls.enable: true
+      # Never send credentials or messages in clear unless the operator says so
+      mail.smtp.starttls.required: ${MAIL_REQUIRE_TLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-      timeout: 5000ms
+      password: ${REDIS_PASSWORD:}
+      timeout: 2000ms
+      connect-timeout: 1000ms
+      repositories:
+        enabled: false
+
+  servlet:
+    multipart:
+      max-file-size: ${nexo.files.max-upload-size}
+      max-request-size: ${nexo.files.max-upload-size}
 
   graphql:
     graphiql:
-      enabled: true
+      enabled: false
     schema:
       locations: classpath:graphql/
 
@@ -40,39 +81,104 @@ management:
     web:
       exposure:
         include: health,info,prometheus,metrics
+  health:
+    mail:
+      # E-mail is optional, and deliveries are repeated; an instance is healthy without it
+      enabled: false
   metrics:
     tags:
       application: nexo-ontology
 
 nexo:
-  n8n:
-    webhook-secret: ${N8N_WEBHOOK_SECRET:nexo-n8n-secret}
-    callback-base-url: ${N8N_CALLBACK_URL:http://localhost:8081}
-  jwt:
-    secret: ${JWT_SECRET:nexo-ontology-super-secret-key-that-is-at-least-256-bits-long!}
-    expiration-ms: ${JWT_EXPIRATION:86400000}
-  cdc:
-    enabled: ${CDC_ENABLED:false}
   security:
-    auth-enforced: ${AUTH_ENFORCED:false}
+    jwt:
+      # Required. Generate with: openssl rand -base64 48
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:nexo-ontology}
+      access-token-lifetime: ${JWT_ACCESS_TOKEN_LIFETIME:15m}
+      refresh-token-lifetime: ${JWT_REFRESH_TOKEN_LIFETIME:14d}
+    registration:
+      enabled: ${REGISTRATION_ENABLED:false}
+    cookie:
+      # Browsers drop the session cookie on plain HTTP unless this is false
+      secure: ${COOKIE_SECURE:true}
+    platform-admin:
+      email: ${PLATFORM_ADMIN_EMAIL:}
+      password: ${PLATFORM_ADMIN_PASSWORD:}
+    # Comma-separated origins of browser clients on another host
+    allowed-origins: ${ALLOWED_ORIGINS:}
+    metrics-token: ${METRICS_TOKEN:}
   encryption:
-    # Base64 of 32 random bytes. Generate with: openssl rand -base64 32
-    # Rotating this key invalidates all encrypted secrets (OAuth tokens, etc.)
-    # The dev fallback below is deterministic so local stacks can decrypt across restarts.
-    # NEVER use the fallback in production — set NEXO_ENCRYPTION_KEY explicitly.
-    key: ${NEXO_ENCRYPTION_KEY:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=}
+    # Required. Base64 of 32 random bytes: openssl rand -base64 32
+    key: ${NEXO_ENCRYPTION_KEY:}
+    # Older keys, comma-separated, still accepted for decryption after a rotation
+    key.legacy: ${NEXO_ENCRYPTION_KEY_LEGACY:}
+  n8n:
+    callback-base-url: ${N8N_CALLBACK_URL:http://localhost:8081}
+  outbound:
+    # Comma-separated hosts in private networks that connectors and webhooks may contact
+    allowed-private-hosts: ${OUTBOUND_ALLOWED_PRIVATE_HOSTS:}
+  medical:
+    # Whether workspaces may hold real patient data: blocked or allowed. See docs/adr/0005-medical-data.md first.
+    real-data: ${MEDICAL_REAL_DATA:blocked}
+  sync:
+    # Data sources that one instance loads at the same time
+    concurrency: ${SYNC_CONCURRENCY:4}
+    poll-interval: 5s
+    # How often sources are checked that delivered nothing for longer than expected
+    overdue-check-interval: 15m
+    batch-size: ${SYNC_BATCH_SIZE:500}
+    max-records: ${SYNC_MAX_RECORDS:1000000}
+  files:
+    max-upload-size: ${MAX_UPLOAD_SIZE:100MB}
+  export:
+    # How long the file of an export can be downloaded
+    retention: ${EXPORT_RETENTION:7d}
+  workflow:
+    poll-interval: 5s
+  # Address of the user interface, for links in e-mails
+  public-url: ${PUBLIC_URL:}
+  mail:
+    # Sender of e-mails. Without it, or without MAIL_HOST, there is no e-mail channel
+    from: ${MAIL_FROM:}
+    # When the daily summary is sent (UTC)
+    digest-time: ${MAIL_DIGEST_TIME:06:00}
+  jobs:
+    concurrency: ${JOBS_CONCURRENCY:4}
+    poll-interval: 500ms
+  cdc:
+    # Change events of Debezium from a Redis stream
+    enabled: ${CDC_ENABLED:false}
+    stream: ${CDC_STREAM:ontology:cdc}
+    # Which tenant owns the events of which Debezium topic.prefix, for example erp: my-tenant.
+    # As an environment variable: NEXO_CDC_CHANNELS_ERP=my-tenant
+    channels: {}
+    reclaim-after: 30s
   ml:
     model-path: ${NEXO_ML_MODEL_PATH:}
-    fail-fast: ${NEXO_ML_FAIL_FAST:false}
+    fail-fast: ${NEXO_ML_FAIL_FAST:true}
+    # Fetch the model once at startup when no model-path is set (pinned revision, checksum verified)
+    auto-download: ${NEXO_ML_AUTO_DOWNLOAD:false}
   llm:
+    # none, anthropic, openai (also vLLM and other compatible servers) or ollama
     provider: ${NEXO_LLM_PROVIDER:none}
     max-tokens: ${NEXO_LLM_MAX_TOKENS:4096}
+    timeout: ${NEXO_LLM_TIMEOUT:120s}
+    # Price of a million tokens; with both, the log of the agent shows what a question cost
+    input-price: ${NEXO_LLM_INPUT_PRICE:}
+    output-price: ${NEXO_LLM_OUTPUT_PRICE:}
+    # The model has to be set for the chosen provider; it is checked at startup
     anthropic:
+      base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
       api-key: ${ANTHROPIC_API_KEY:}
-      model: ${ANTHROPIC_MODEL:claude-sonnet-4-5-20251001}
+      model: ${ANTHROPIC_MODEL:}
     openai:
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
       api-key: ${OPENAI_API_KEY:}
-      model: ${OPENAI_MODEL:gpt-4o}
+      model: ${OPENAI_MODEL:}
+      # true for a server under your own control
+      local: ${OPENAI_LOCAL:false}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
-      model: ${OLLAMA_MODEL:qwen2.5:7b}
+      model: ${OLLAMA_MODEL:}
+      local: true

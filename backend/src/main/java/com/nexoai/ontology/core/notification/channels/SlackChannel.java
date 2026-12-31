@@ -1,76 +1,41 @@
 package com.nexoai.ontology.core.notification.channels;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexoai.ontology.core.net.OutboundHttp;
+import com.nexoai.ontology.core.notification.Channel;
 import com.nexoai.ontology.core.notification.NotificationChannel;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Posts a Block Kit message to a Slack Incoming Webhook URL. No extra dependencies —
- * uses the JDK HttpClient so unit tests can swap it for a local stub server.
- * Transport failures never throw: return a DeliveryResult with success=false so
- * the dispatcher's retry bookkeeping stays consistent across channels.
- */
+/** Posts to an incoming webhook of Slack. Config: {@code webhookUrl}. */
 @Component
-@Slf4j
 @RequiredArgsConstructor
 public class SlackChannel implements NotificationChannel {
 
     private final ObjectMapper mapper;
-    private final HttpClient httpClient;
-
-    public SlackChannel(ObjectMapper mapper) {
-        this(mapper, HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build());
-    }
-
-    @Override public String name() { return "SLACK"; }
+    private final OutboundHttp http;
 
     @Override
-    public DeliveryResult send(NotificationRequest req, JsonNode cfg) {
-        String url = cfg == null ? "" : cfg.path("webhookUrl").asText("");
-        if (url.isBlank()) return DeliveryResult.fail("no webhookUrl configured");
-
-        Map<String, Object> payload = Map.of(
-                "text", req.title(),
-                "blocks", List.of(
-                        Map.of("type", "header", "text",
-                                Map.of("type", "plain_text", "text", req.title(), "emoji", true)),
-                        Map.of("type", "section", "text",
-                                Map.of("type", "mrkdwn", "text", req.body() == null ? "" : req.body())),
-                        Map.of("type", "context", "elements", List.of(
-                                Map.of("type", "mrkdwn",
-                                        "text", "Event: `" + req.eventType() + "` | Tenant `"
-                                                + req.tenantId() + "`")))
-                )
-        );
-        try {
-            String body = mapper.writeValueAsString(payload);
-            HttpRequest r = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(10))
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-            HttpResponse<String> resp = httpClient.send(r, HttpResponse.BodyHandlers.ofString());
-            if (resp.statusCode() >= 200 && resp.statusCode() < 300) return DeliveryResult.ok();
-            return DeliveryResult.fail("HTTP " + resp.statusCode() + ": " + truncate(resp.body()));
-        } catch (Exception e) {
-            log.warn("Slack delivery failed: {}", e.getMessage());
-            return DeliveryResult.fail(e.getMessage());
-        }
+    public Channel channel() {
+        return Channel.SLACK;
     }
 
-    private static String truncate(String s) {
-        if (s == null) return "";
-        return s.length() > 200 ? s.substring(0, 200) : s;
+    @Override
+    public void send(Message message, ObjectNode config) {
+        List<Object> blocks = new ArrayList<>();
+        blocks.add(Map.of("type", "header", "text", Map.of("type", "plain_text", "text", limit(message.title(), 150))));
+        // Plain text: data of objects must not turn into links or mentions of a whole channel
+        if (!message.body().isBlank()) blocks.add(Map.of("type", "section", "text", Map.of("type", "plain_text", "text", limit(message.body(), 3000))));
+        if (message.link() != null) blocks.add(Map.of("type", "section", "text", Map.of("type", "mrkdwn", "text", "<" + message.link() + ">")));
+        WebhookMessages.post(http, mapper, config, Map.of("text", limit(message.title(), 150), "blocks", blocks), "Slack");
+    }
+
+    static String limit(String text, int length) {
+        return text.length() <= length ? text : text.substring(0, length - 1) + "…";
     }
 }

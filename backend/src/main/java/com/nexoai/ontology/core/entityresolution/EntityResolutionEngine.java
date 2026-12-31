@@ -1,230 +1,140 @@
 package com.nexoai.ontology.core.entityresolution;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.adapters.out.persistence.entity.OntologyObjectEntity;
-import com.nexoai.ontology.adapters.out.persistence.repository.JpaOntologyObjectRepository;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.object.ObjectStore;
+import com.nexoai.ontology.core.schema.MatchRules;
+import com.nexoai.ontology.core.schema.MatchRules.Similarity;
+import com.nexoai.ontology.core.schema.SchemaCatalog;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 
-import java.util.*;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
- * Finds potential duplicates for a given object using three strategies in priority order:
- *
- * 1. EXACT MATCH  — same email/phone/externalId -> confidence 0.99
- * 2. FUZZY MATCH  — Levenshtein distance on name -> confidence 0.75-0.95 depending on distance
- * 3. SEMANTIC     — cosine similarity of property-text embedding (future, not wired here)
- *
- * Keys considered "identity" fields per object: email, phone, vat, tax_id, external_id.
- * Name fields checked for fuzzy: name, displayName, title, full_name.
- *
- * Returns a list of Candidate records with confidence >= 0.75.
+ * Finds objects that probably describe the same thing, by the {@link MatchRules} of their type: an equal
+ * identifier, or else a similar name. Types without rules use common fields such as e-mail and name, and
+ * nothing is merged without a person. Only objects that share a {@link BlockingKeys blocking key}, or lead to
+ * the same object if the rules say so, are compared.
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class EntityResolutionEngine {
 
-    private final JpaOntologyObjectRepository objectRepository;
-    private final ObjectMapper objectMapper;
+    static final double EXACT_CONFIDENCE = 0.99;
+    static final double MAX_FUZZY_CONFIDENCE = 0.95;
+    static final double MIN_CONFIDENCE = 0.75;
+    /** An equal identifier, although a more reliable one differs. */
+    static final double CONTRADICTION = 0.8;
+    private static final int MAX_CANDIDATES = 200;
 
-    private static final List<String> IDENTITY_FIELDS = List.of(
-            "email", "phone", "vat", "vat_number", "tax_id", "externalId", "external_id");
-    private static final List<String> NAME_FIELDS = List.of(
-            "name", "displayName", "display_name", "title", "full_name", "company_name");
+    public enum MatchType { EXACT, FUZZY }
 
-    private static final double EXACT_CONFIDENCE = 0.99;
-    private static final double MIN_REPORT_CONFIDENCE = 0.75;
+    /** @param merge the rules say that the pair needs no review */
+    public record Candidate(UUID objectId, MatchType matchType, double confidence, boolean merge, Map<String, Object> features) {}
 
-    public record Candidate(
-            UUID objectId,
-            String matchType,      // EXACT | FUZZY | SEMANTIC
-            double confidence,     // 0.0 .. 1.0
-            Map<String, Object> features
-    ) {}
+    private final ObjectStore objects;
+    private final SchemaCatalog schema;
 
-    /**
-     * Find duplicate candidates for the given subject object.
-     *
-     * @param subject the freshly-upserted object
-     * @param maxCandidates    maximum candidates to return
-     * @return candidates with confidence >= MIN_REPORT_CONFIDENCE, sorted desc
-     */
-    public List<Candidate> findDuplicates(OntologyObject subject, int maxCandidates) {
-        // Default path: candidate pool = every object of the same type. Convenient
-        // for upsert-time 1:N detection but O(N) per call. The bulk scan in
-        // DuplicateDetectionService should pre-filter and call the overload below.
-        if (subject == null || subject.getObjectTypeId() == null) return List.of();
-        List<OntologyObjectEntity> peers = objectRepository.findAll().stream()
-                .filter(e -> e.getObjectTypeId().equals(subject.getObjectTypeId()))
-                .filter(e -> !e.getId().equals(subject.getId()))
-                .toList();
-        return findDuplicatesIn(subject, peers, maxCandidates);
+    /** The best candidates, highest confidence first. */
+    public List<Candidate> findDuplicates(OntologyObject subject, int limit) {
+        MatchRules rules = schema.type(subject.getObjectTypeId()).matchRules();
+        Map<UUID, OntologyObject> peers = new LinkedHashMap<>();
+        objects.candidates(subject.getObjectTypeId(), subject.getId(), BlockingKeys.of(subject.getProperties(), rules), MAX_CANDIDATES)
+                .forEach(o -> peers.put(o.getId(), o));
+        Similarity similarity = rules == null ? null : rules.similarity();
+        List<OntologyObject> related = similarity == null || similarity.within() == null ? List.of()
+                : objects.sharingLink(subject, schema.link(similarity.within()), MAX_CANDIDATES);
+        related.forEach(o -> peers.put(o.getId(), o));
+        return peers.values().stream()
+                .map(peer -> (rules == null ? compare(subject, peer) : compare(subject, peer, rules, related.contains(peer))).orElse(null))
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(Candidate::merge).thenComparingDouble(Candidate::confidence).reversed())
+                .limit(limit).toList();
     }
 
-    /**
-     * Score the subject against an explicit candidate pool. Used by the bulk
-     * dedup scan after blocking has narrowed the comparison set so we don't
-     * pay the O(N²) cost of comparing every object against every other.
-     */
-    public List<Candidate> findDuplicatesIn(OntologyObject subject,
-                                              List<OntologyObjectEntity> candidatePool,
-                                              int maxCandidates) {
-        if (subject == null || subject.getObjectTypeId() == null) return List.of();
+    /** @param related both lead to the same object, see {@link Similarity#within} */
+    static Optional<Candidate> compare(OntologyObject subject, OntologyObject peer, MatchRules rules, boolean related) {
+        JsonNode a = subject.getProperties(), b = peer.getProperties();
+        String different = null;
+        for (MatchRules.Key key : rules.keys()) {
+            String left = BlockingKeys.value(a, key), right = BlockingKeys.value(b, key), name = String.join(" + ", key.properties());
+            if (left == null || right == null) continue;
+            if (!left.equals(right)) {
+                if (different == null) different = name;
+                continue;
+            }
+            return Optional.of(different == null
+                    ? new Candidate(peer.getId(), MatchType.EXACT, EXACT_CONFIDENCE, key.merge(), Map.of("field", name))
+                    : new Candidate(peer.getId(), MatchType.EXACT, CONTRADICTION, false, Map.of("field", name, "differentField", different)));
+        }
+        Similarity s = rules.similarity();
+        if (different != null || s == null || s.within() != null && !related) return Optional.empty();
+        String left = Names.normalize(BlockingKeys.text(a, s.property()), s.normalization()), right = Names.normalize(BlockingKeys.text(b, s.property()), s.normalization());
+        if (left.isEmpty() || right.isEmpty()) return Optional.empty();
+        double similarity = jaroWinkler(left, right);
+        if (similarity < s.review()) return Optional.empty();
+        return Optional.of(new Candidate(peer.getId(), MatchType.FUZZY, Math.min(similarity, MAX_FUZZY_CONFIDENCE), s.merge() != null && similarity >= s.merge(),
+                Map.of("field", s.property(), "similarity", rounded(similarity))));
+    }
 
-        JsonNode subjProps = subject.getProperties();
-        if (subjProps == null || subjProps.isNull() || subjProps.isEmpty()) return List.of();
-
-        List<Candidate> candidates = new ArrayList<>();
-        for (OntologyObjectEntity peer : candidatePool) {
-            if (peer.getId().equals(subject.getId())) continue;
-            if (!subject.getObjectTypeId().equals(peer.getObjectTypeId())) continue;
-
-            JsonNode peerProps = parseProps(peer.getProperties());
-            if (peerProps == null) continue;
-
-            Candidate c = scoreAgainst(subject, subjProps, peer, peerProps);
-            if (c != null && c.confidence() >= MIN_REPORT_CONFIDENCE) {
-                candidates.add(c);
+    static Optional<Candidate> compare(OntologyObject subject, OntologyObject peer) {
+        JsonNode a = subject.getProperties(), b = peer.getProperties();
+        for (String field : BlockingKeys.IDENTITY_FIELDS) {
+            String left = BlockingKeys.normalize(field, BlockingKeys.text(a, field));
+            if (!left.isEmpty() && left.equals(BlockingKeys.normalize(field, BlockingKeys.text(b, field)))) {
+                return Optional.of(new Candidate(peer.getId(), MatchType.EXACT, EXACT_CONFIDENCE, false, Map.of("field", field)));
             }
         }
-
-        candidates.sort(Comparator.comparingDouble(Candidate::confidence).reversed());
-        if (candidates.size() > maxCandidates) {
-            candidates = candidates.subList(0, maxCandidates);
-        }
-        return candidates;
-    }
-
-    private Candidate scoreAgainst(OntologyObject subject, JsonNode subjProps,
-                                    OntologyObjectEntity peer, JsonNode peerProps) {
-        Map<String, Object> features = new LinkedHashMap<>();
-
-        // 1. Exact match on any identity field
-        for (String field : IDENTITY_FIELDS) {
-            String a = textValue(subjProps, field);
-            String b = textValue(peerProps, field);
-            if (a != null && !a.isBlank() && a.equalsIgnoreCase(b)) {
-                features.put("exact_field", field);
-                features.put("exact_value", a);
-                return new Candidate(peer.getId(), "EXACT", EXACT_CONFIDENCE, features);
+        for (String field : BlockingKeys.NAME_FIELDS) {
+            String left = BlockingKeys.text(a, field), right = BlockingKeys.text(b, field);
+            if (left.isBlank() || right.isBlank()) continue;
+            double similarity = jaroWinkler(left.toLowerCase(Locale.ROOT), right.toLowerCase(Locale.ROOT));
+            if (similarity >= MIN_CONFIDENCE) {
+                return Optional.of(new Candidate(peer.getId(), MatchType.FUZZY, Math.min(similarity, MAX_FUZZY_CONFIDENCE), false,
+                        Map.of("field", field, "similarity", rounded(similarity))));
             }
         }
-
-        // 2. Fuzzy match on any name field — Jaro-Winkler handles abbreviations/prefixes
-        //    ("Acme Corporation" vs "Acme Corp") better than plain Levenshtein.
-        for (String field : NAME_FIELDS) {
-            String a = textValue(subjProps, field);
-            String b = textValue(peerProps, field);
-            if (a != null && b != null && !a.isBlank() && !b.isBlank()) {
-                double sim = jaroWinkler(a.toLowerCase(Locale.ROOT), b.toLowerCase(Locale.ROOT));
-                // Cap fuzzy confidence below EXACT so sorting stays deterministic.
-                double capped = Math.min(sim, 0.95);
-                if (capped >= MIN_REPORT_CONFIDENCE) {
-                    features.put("fuzzy_field", field);
-                    features.put("fuzzy_similarity", sim);
-                    features.put("a_value", a);
-                    features.put("b_value", b);
-                    return new Candidate(peer.getId(), "FUZZY", capped, features);
-                }
-            }
-        }
-
-        return null;
+        return Optional.empty();
     }
 
-    private String textValue(JsonNode node, String field) {
-        JsonNode v = node.get(field);
-        return v == null || v.isNull() ? null : v.asText();
+    private static double rounded(double similarity) {
+        return Math.round(similarity * 1000) / 1000.0;
     }
 
-    private JsonNode parseProps(String propertiesJson) {
-        if (propertiesJson == null) return null;
-        try {
-            return objectMapper.readTree(propertiesJson);
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    /**
-     * Normalized Levenshtein similarity in [0,1]. 1.0 = identical, 0.0 = fully different.
-     */
-    static double normalizedLevenshtein(String a, String b) {
+    /** Similarity between 0 and 1 that favours a common beginning, as in "Acme Corp" and "Acme Corporation". */
+    static double jaroWinkler(String a, String b) {
         if (a.equals(b)) return 1.0;
-        int max = Math.max(a.length(), b.length());
-        if (max == 0) return 1.0;
-        int dist = levenshtein(a, b);
-        return 1.0 - (double) dist / max;
-    }
-
-    /**
-     * Jaro-Winkler similarity in [0,1]. Gives extra weight to common prefixes, which makes it
-     * a better fit for business-name abbreviations ("Acme Corporation" vs "Acme Corp") than
-     * plain edit distance.
-     */
-    static double jaroWinkler(String s1, String s2) {
-        if (s1.equals(s2)) return 1.0;
-        int len1 = s1.length(), len2 = s2.length();
-        if (len1 == 0 || len2 == 0) return 0.0;
-
-        int matchWindow = Math.max(0, Math.max(len1, len2) / 2 - 1);
-        boolean[] s1Matches = new boolean[len1];
-        boolean[] s2Matches = new boolean[len2];
+        if (a.isEmpty() || b.isEmpty()) return 0.0;
+        int window = Math.max(0, Math.max(a.length(), b.length()) / 2 - 1);
+        boolean[] matchedA = new boolean[a.length()], matchedB = new boolean[b.length()];
         int matches = 0;
-        for (int i = 0; i < len1; i++) {
-            int start = Math.max(0, i - matchWindow);
-            int end = Math.min(i + matchWindow + 1, len2);
-            for (int j = start; j < end; j++) {
-                if (s2Matches[j]) continue;
-                if (s1.charAt(i) != s2.charAt(j)) continue;
-                s1Matches[i] = true;
-                s2Matches[j] = true;
+        for (int i = 0; i < a.length(); i++) {
+            for (int j = Math.max(0, i - window); j < Math.min(i + window + 1, b.length()); j++) {
+                if (matchedB[j] || a.charAt(i) != b.charAt(j)) continue;
+                matchedA[i] = matchedB[j] = true;
                 matches++;
                 break;
             }
         }
         if (matches == 0) return 0.0;
-
-        double transpositions = 0;
-        int k = 0;
-        for (int i = 0; i < len1; i++) {
-            if (!s1Matches[i]) continue;
-            while (!s2Matches[k]) k++;
-            if (s1.charAt(i) != s2.charAt(k)) transpositions++;
-            k++;
+        int outOfOrder = 0;
+        for (int i = 0, k = 0; i < a.length(); i++) {
+            if (!matchedA[i]) continue;
+            while (!matchedB[k]) k++;
+            if (a.charAt(i) != b.charAt(k++)) outOfOrder++;
         }
-        transpositions /= 2.0;
-
         double m = matches;
-        double jaro = (m / len1 + m / len2 + (m - transpositions) / m) / 3.0;
-
+        double jaro = (m / a.length() + m / b.length() + (m - outOfOrder / 2.0) / m) / 3.0;
         int prefix = 0;
-        int prefixMax = Math.min(4, Math.min(len1, len2));
-        for (int i = 0; i < prefixMax; i++) {
-            if (s1.charAt(i) == s2.charAt(i)) prefix++;
-            else break;
-        }
+        while (prefix < Math.min(4, Math.min(a.length(), b.length())) && a.charAt(prefix) == b.charAt(prefix)) prefix++;
         return jaro + prefix * 0.1 * (1 - jaro);
-    }
-
-    private static int levenshtein(String a, String b) {
-        int[][] dp = new int[a.length() + 1][b.length() + 1];
-        for (int i = 0; i <= a.length(); i++) dp[i][0] = i;
-        for (int j = 0; j <= b.length(); j++) dp[0][j] = j;
-        for (int i = 1; i <= a.length(); i++) {
-            for (int j = 1; j <= b.length(); j++) {
-                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-                dp[i][j] = Math.min(Math.min(
-                        dp[i - 1][j] + 1,       // deletion
-                        dp[i][j - 1] + 1),      // insertion
-                        dp[i - 1][j - 1] + cost // substitution
-                );
-            }
-        }
-        return dp[a.length()][b.length()];
     }
 }

@@ -38,15 +38,15 @@ frontend/dist-ssr/
 frontend/.vite/
 *.local
 
-# ---------- SDKs ----------
+# ---------- SDKs, ingestion, end-to-end tests ----------
 sdks/typescript/node_modules/
 sdks/typescript/dist/
-sdks/python/__pycache__/
-sdks/python/**/__pycache__/
-sdks/python/*.egg-info/
-sdks/python/**/*.egg-info/
-sdks/python/.pytest_cache/
-sdks/python/.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+.venv/
+sdks/python/build/
+ingest/build/
 
 # ---------- IDE ----------
 .vscode/

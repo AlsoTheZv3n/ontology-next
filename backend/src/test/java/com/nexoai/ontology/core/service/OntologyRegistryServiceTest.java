@@ -1,6 +1,6 @@
 package com.nexoai.ontology.core.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.nexoai.ontology.core.domain.*;
 import com.nexoai.ontology.core.domain.ports.in.ManageLinkTypeUseCase.CreateLinkTypeCommand;
 import com.nexoai.ontology.core.domain.ports.in.RegisterObjectTypeUseCase.PropertyTypeCommand;
@@ -12,6 +12,7 @@ import com.nexoai.ontology.core.domain.ports.out.PropertyTypeRepository;
 import com.nexoai.ontology.core.exception.DuplicateApiNameException;
 import com.nexoai.ontology.core.exception.ObjectTypeNotFoundException;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.object.PlanLimits;
 import com.nexoai.ontology.core.versioning.SchemaVersioningService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -46,6 +47,9 @@ class OntologyRegistryServiceTest {
 
     @Mock
     private SchemaVersioningService schemaVersioningService;
+
+    @Mock
+    private PlanLimits limits;
 
     @Spy
     private ObjectMapper objectMapper = new ObjectMapper();
@@ -87,9 +91,9 @@ class OntologyRegistryServiceTest {
         @Test
         void shouldRegisterObjectTypeWithProperties() {
             var command = new RegisterObjectTypeCommand(
-                    "Customer", "Kunde", "A customer", null, null,
+                    "Customer", "Kunde", "A customer", null, null, null,
                     List.of(new PropertyTypeCommand("id", "ID", PropertyDataType.STRING,
-                            true, true, false, null, null))
+                            true, true, false, null, null, null))
             );
 
             when(objectTypeRepository.existsByApiName("Customer")).thenReturn(false);
@@ -112,7 +116,7 @@ class OntologyRegistryServiceTest {
         @Test
         void shouldRejectDuplicateApiName() {
             var command = new RegisterObjectTypeCommand(
-                    "Customer", "Kunde", null, null, null, List.of());
+                    "Customer", "Kunde", null, null, null, null, List.of());
 
             when(objectTypeRepository.existsByApiName("Customer")).thenReturn(true);
 
@@ -124,12 +128,12 @@ class OntologyRegistryServiceTest {
         @Test
         void shouldRejectMultiplePrimaryKeys() {
             var command = new RegisterObjectTypeCommand(
-                    "Order", "Bestellung", null, null, null,
+                    "Order", "Bestellung", null, null, null, null,
                     List.of(
                             new PropertyTypeCommand("id", "ID", PropertyDataType.STRING,
-                                    true, false, false, null, null),
+                                    true, false, false, null, null, null),
                             new PropertyTypeCommand("code", "Code", PropertyDataType.STRING,
-                                    true, false, false, null, null)
+                                    true, false, false, null, null, null)
                     )
             );
 
@@ -143,12 +147,12 @@ class OntologyRegistryServiceTest {
         @Test
         void shouldRejectDuplicatePropertyApiNames() {
             var command = new RegisterObjectTypeCommand(
-                    "Order", "Bestellung", null, null, null,
+                    "Order", "Bestellung", null, null, null, null,
                     List.of(
                             new PropertyTypeCommand("name", "Name", PropertyDataType.STRING,
-                                    false, false, false, null, null),
+                                    false, false, false, null, null, null),
                             new PropertyTypeCommand("name", "Name 2", PropertyDataType.STRING,
-                                    false, false, false, null, null)
+                                    false, false, false, null, null, null)
                     )
             );
 
@@ -162,7 +166,7 @@ class OntologyRegistryServiceTest {
         @Test
         void shouldRegisterObjectTypeWithoutProperties() {
             var command = new RegisterObjectTypeCommand(
-                    "Tag", "Tag", null, null, null, null);
+                    "Tag", "Tag", null, null, null, null, null);
 
             when(objectTypeRepository.existsByApiName("Tag")).thenReturn(false);
             when(objectTypeRepository.save(any())).thenAnswer(inv -> {
@@ -271,7 +275,7 @@ class OntologyRegistryServiceTest {
             when(propertyTypeRepository.save(any(), eq(CUSTOMER_ID))).thenReturn(savedProp);
 
             var command = new PropertyTypeCommand("email", "E-Mail", PropertyDataType.STRING,
-                    false, true, false, null, null);
+                    false, true, false, null, null, null);
             PropertyType result = service.addProperty(CUSTOMER_ID, command);
 
             assertThat(result.getApiName()).isEqualTo("email");
@@ -280,7 +284,7 @@ class OntologyRegistryServiceTest {
         @Test
         void shouldRemoveProperty() {
             ObjectType existing = createCustomerObjectType();
-            UUID propId = UUID.randomUUID();
+            UUID propId = existing.getProperties().getFirst().getId();
             when(objectTypeRepository.findById(CUSTOMER_ID)).thenReturn(Optional.of(existing));
 
             service.removeProperty(CUSTOMER_ID, propId);
@@ -312,7 +316,7 @@ class OntologyRegistryServiceTest {
 
             var command = new CreateLinkTypeCommand(
                     "customer_orders", "Kundenbestellungen",
-                    CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null);
+                    CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null, null);
 
             LinkType result = service.createLinkType(command);
 
@@ -328,7 +332,7 @@ class OntologyRegistryServiceTest {
             when(objectTypeRepository.findById(unknownId)).thenReturn(Optional.empty());
 
             var command = new CreateLinkTypeCommand(
-                    "bad_link", "Bad", unknownId, ORDER_ID, Cardinality.ONE_TO_ONE, null);
+                    "bad_link", "Bad", unknownId, ORDER_ID, Cardinality.ONE_TO_ONE, null, null);
 
             assertThatThrownBy(() -> service.createLinkType(command))
                     .isInstanceOf(ObjectTypeNotFoundException.class);
@@ -339,7 +343,7 @@ class OntologyRegistryServiceTest {
             when(linkTypeRepository.existsByApiName("customer_orders")).thenReturn(true);
 
             var command = new CreateLinkTypeCommand(
-                    "customer_orders", "Dup", CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null);
+                    "customer_orders", "Dup", CUSTOMER_ID, ORDER_ID, Cardinality.ONE_TO_MANY, null, null);
 
             assertThatThrownBy(() -> service.createLinkType(command))
                     .isInstanceOf(DuplicateApiNameException.class);

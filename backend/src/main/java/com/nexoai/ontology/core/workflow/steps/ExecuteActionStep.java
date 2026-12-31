@@ -1,80 +1,53 @@
 package com.nexoai.ontology.core.workflow.steps;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexoai.ontology.core.service.action.ActionEngine;
-import com.nexoai.ontology.core.workflow.WorkflowContext;
-import com.nexoai.ontology.core.workflow.WorkflowStepExecutor;
+import com.nexoai.ontology.core.action.ActionEngine;
+import com.nexoai.ontology.core.action.ActionRecord;
+import com.nexoai.ontology.core.action.ActionResult;
+import com.nexoai.ontology.core.workflow.WorkflowStep;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.util.UUID;
 
 /**
- * Workflow step that invokes an {@link ActionEngine} action against the object
- * referenced by the workflow context (typically the trigger payload's id).
- *
- * Step config schema:
- *   {
- *     "type":         "EXECUTE_ACTION",
- *     "actionType":   "addTag",
- *     "objectIdExpr": "$.triggerData.id",      (default — JSON path against ctx.root)
- *     "params":       { "tag": "hot" }         (optional)
- *   }
- *
- * The objectIdExpr supports the same $.path syntax as ConditionStep (single-segment
- * dotted path). For more complex resolution use a precursor step that writes the
- * id into a known context slot.
+ * Executes an action: {@code {"type": "EXECUTE_ACTION", "actionType": "close", "objectId": "${trigger.id}",
+ * "params": {"reason": "…"}}}. Without {@code objectId} it is the object of the trigger. An action that needs
+ * approval waits for it; the run goes on.
  */
 @Component
 @RequiredArgsConstructor
-@Slf4j
-public class ExecuteActionStep implements WorkflowStepExecutor {
+class ExecuteActionStep implements WorkflowStep {
 
-    private final ActionEngine actionEngine;
+    private final ActionEngine actions;
     private final ObjectMapper mapper;
 
-    @Override public String stepType() { return "EXECUTE_ACTION"; }
-
     @Override
-    public StepResult execute(JsonNode cfg, WorkflowContext ctx) {
-        String actionType = cfg.path("actionType").asText("");
-        if (actionType.isBlank()) return StepResult.fail("missing actionType");
-
-        String expr = cfg.path("objectIdExpr").asText("$.triggerData.id");
-        String idStr = resolvePath(ctx.root(), expr);
-        if (idStr == null || idStr.isBlank()) {
-            return StepResult.fail("could not resolve objectId from " + expr);
-        }
-        UUID objectId;
-        try {
-            objectId = UUID.fromString(idStr);
-        } catch (IllegalArgumentException e) {
-            return StepResult.fail("objectIdExpr resolved to non-UUID: " + idStr);
-        }
-
-        JsonNode params = cfg.path("params");
-        try {
-            var result = actionEngine.executeAction(actionType, objectId,
-                    params.isMissingNode() ? mapper.createObjectNode() : params,
-                    "workflow");
-            return StepResult.ok(mapper.valueToTree(result));
-        } catch (Exception e) {
-            log.warn("EXECUTE_ACTION step failed: action={} object={}: {}",
-                    actionType, objectId, e.getMessage());
-            return StepResult.fail(e.getMessage());
-        }
+    public String type() {
+        return "EXECUTE_ACTION";
     }
 
-    /** Walks a $.a.b.c expression. Same shape as ConditionStep's resolver. */
-    static String resolvePath(JsonNode root, String expr) {
-        if (expr == null || !expr.startsWith("$.")) return null;
-        JsonNode cur = root;
-        for (String seg : expr.substring(2).split("\\.")) {
-            if (cur == null || cur.isNull()) return null;
-            cur = cur.get(seg);
+    @Override
+    public void check(ObjectNode step) {
+        WorkflowStep.required(step, "actionType");
+        if (step.has("params") && !step.path("params").isObject()) throw WorkflowStep.invalid(step, "params has to be a JSON object");
+    }
+
+    @Override
+    public JsonNode execute(ObjectNode step, Context context) {
+        String id = step.path("objectId").asString(context.document().path("trigger").path("id").asString(""));
+        UUID objectId;
+        try {
+            objectId = id.isBlank() ? null : UUID.fromString(id);
+        } catch (IllegalArgumentException e) {
+            throw new Failure("'" + id + "' is not the id of an object");
         }
-        return cur == null || cur.isNull() ? null : cur.asText();
+        JsonNode params = step.has("params") ? step.get("params") : JsonNodeFactory.instance.objectNode();
+        ActionResult result = actions.execute(step.path("actionType").asString(""), objectId, params);
+        if (result.status() == ActionRecord.Status.FAILED) throw new Failure(result.message(), mapper.valueToTree(result));
+        return mapper.valueToTree(result);
     }
 }

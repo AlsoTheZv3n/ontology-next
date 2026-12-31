@@ -1,0 +1,127 @@
+package com.nexoai.ontology.core.object;
+
+import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.schema.LinkDefinition;
+import lombok.RequiredArgsConstructor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.stereotype.Repository;
+import tools.jackson.databind.ObjectMapper;
+
+import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * Reads objects by key. Deleted objects are never returned; the id of an object that was merged
+ * leads to the object it was merged into.
+ */
+@Repository
+@RequiredArgsConstructor
+public class ObjectStore {
+
+    static final String SELECT = """
+            SELECT o.id, o.object_type_id, t.api_name AS type_name, o.properties, o.version, o.schema_version,
+                   o.created_at, o.updated_at
+            """;
+    static final String FROM = " FROM ontology_objects o JOIN object_types t ON t.id = o.object_type_id ";
+
+    private static final String EFFECTIVE_ID = """
+            WITH RECURSIVE chain(id, merged_into, hops) AS (
+                SELECT id, merged_into, 0 FROM ontology_objects WHERE id = ?
+                UNION ALL
+                SELECT o.id, o.merged_into, c.hops + 1 FROM chain c JOIN ontology_objects o ON o.id = c.merged_into
+                 WHERE c.hops < 20
+            )
+            SELECT id FROM chain WHERE merged_into IS NULL
+            """;
+
+    private final JdbcTemplate jdbc;
+    private final ObjectMapper mapper;
+
+    public OntologyObject get(UUID id) {
+        return find(id).orElseThrow(() -> OntologyException.notFound("Object", id));
+    }
+
+    public Optional<OntologyObject> find(UUID id) {
+        return jdbc.query(SELECT + FROM + "WHERE o.deleted_at IS NULL AND o.id = (" + EFFECTIVE_ID + ")", row(), id)
+                .stream().findFirst();
+    }
+
+    /** Locks the row until the end of the transaction, so that changes to one object queue up. */
+    OntologyObject getForUpdate(UUID id) {
+        return jdbc.query(SELECT + FROM + "WHERE o.deleted_at IS NULL AND o.id = (" + EFFECTIVE_ID + ") FOR UPDATE OF o",
+                row(), id).stream().findFirst().orElseThrow(() -> OntologyException.notFound("Object", id));
+    }
+
+    public Map<UUID, OntologyObject> byIds(Collection<UUID> ids) {
+        return byIds(ids, "");
+    }
+
+    Map<UUID, OntologyObject> byIdsForUpdate(Collection<UUID> ids) {
+        return byIds(ids, " ORDER BY o.id FOR UPDATE OF o");
+    }
+
+    private Map<UUID, OntologyObject> byIds(Collection<UUID> ids, String suffix) {
+        Map<UUID, OntologyObject> found = new LinkedHashMap<>();
+        if (ids.isEmpty()) return found;
+        jdbc.query(SELECT + FROM + "WHERE o.deleted_at IS NULL AND o.id = ANY(?)" + suffix, row(),
+                (Object) ids.toArray(UUID[]::new)).forEach(o -> found.put(o.getId(), o));
+        return found;
+    }
+
+    /** Finds an object by the id it has at a source. {@code dataSourceId} is null for ids given to the API. */
+    public Optional<OntologyObject> byExternalId(UUID typeId, UUID dataSourceId, String externalId) {
+        return jdbc.query(SELECT + FROM + """
+                JOIN object_sources s ON s.object_id = o.id
+                 WHERE o.deleted_at IS NULL AND s.object_type_id = ? AND s.external_id = ?
+                   AND s.data_source_id IS NOT DISTINCT FROM ?::uuid
+                """, row(), typeId, externalId, dataSourceId).stream().findFirst();
+    }
+
+    /** Ids of active objects of a type by the value of their primary-key property. */
+    Map<String, UUID> byPrimaryKeys(UUID typeId, Collection<String> keys) {
+        Map<String, UUID> found = new LinkedHashMap<>();
+        if (keys.isEmpty()) return found;
+        jdbc.query("""
+                SELECT primary_key, id FROM ontology_objects
+                 WHERE object_type_id = ? AND deleted_at IS NULL AND primary_key = ANY(?)
+                """, rs -> { found.put(rs.getString(1), rs.getObject(2, UUID.class)); }, typeId, keys.toArray(String[]::new));
+        return found;
+    }
+
+    /** Active objects that share at least one blocking key with the given ones. */
+    public List<OntologyObject> candidates(UUID typeId, UUID except, Collection<String> blockingKeys, int limit) {
+        if (blockingKeys.isEmpty()) return List.of();
+        return jdbc.query(SELECT + FROM + """
+                WHERE o.deleted_at IS NULL AND o.object_type_id = ? AND o.id <> ? AND o.blocking_keys && ?::text[]
+                LIMIT ?
+                """, row(), typeId, except, blockingKeys.toArray(String[]::new), limit);
+    }
+
+    /** Active objects of the same type that lead, over links of this type, to the same object as the given one. */
+    public List<OntologyObject> sharingLink(OntologyObject object, LinkDefinition link, int limit) {
+        boolean outgoing = link.sourceTypeId().equals(object.getObjectTypeId());
+        String own = outgoing ? "source_id" : "target_id", other = outgoing ? "target_id" : "source_id";
+        return jdbc.query(SELECT + FROM + " WHERE o.deleted_at IS NULL AND o.id IN (SELECT b." + own + " FROM object_links a JOIN object_links b ON b.link_type_id = a.link_type_id AND b."
+                + other + " = a." + other + " WHERE a.link_type_id = ? AND a." + own + " = ? AND b." + own + " <> ?) LIMIT ?", row(), link.id(), object.getId(), object.getId(), limit);
+    }
+
+    RowMapper<OntologyObject> row() {
+        return (rs, i) -> OntologyObject.builder()
+                .id(rs.getObject("id", UUID.class))
+                .objectTypeId(rs.getObject("object_type_id", UUID.class))
+                .objectTypeName(rs.getString("type_name"))
+                .properties(mapper.readTree(rs.getString("properties")))
+                .version(rs.getLong("version"))
+                .schemaVersion(rs.getInt("schema_version"))
+                .createdAt(rs.getObject("created_at", OffsetDateTime.class).toInstant())
+                .updatedAt(rs.getObject("updated_at", OffsetDateTime.class).toInstant())
+                .build();
+    }
+}

@@ -1,20 +1,24 @@
 package com.nexoai.ontology.core.domain.object;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import lombok.*;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import tools.jackson.databind.JsonNode;
+
 import java.time.Instant;
 import java.util.UUID;
 
 @Getter
-@Setter
-@Builder
-@NoArgsConstructor
+@Builder(toBuilder = true)
 @AllArgsConstructor
 public class OntologyObject {
-    private UUID id;
-    private UUID objectTypeId;
-    private String objectTypeName;
-    private JsonNode properties;
-    private Instant createdAt;
-    private Instant updatedAt;
+    private final UUID id;
+    private final UUID objectTypeId;
+    private final String objectTypeName;
+    private final JsonNode properties;
+    /** Counts the changes; used to detect concurrent updates. */
+    private final long version;
+    private final int schemaVersion;
+    private final Instant createdAt;
+    private final Instant updatedAt;
 }

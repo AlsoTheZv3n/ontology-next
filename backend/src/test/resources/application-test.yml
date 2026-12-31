@@ -1,0 +1,40 @@
+spring:
+  mail:
+    host: localhost
+    properties:
+      mail.smtp.auth: false
+      # The certificate of the test server is self-signed
+      mail.smtp.ssl.trust: localhost
+      mail.smtp.ssl.checkserveridentity: false
+nexo:
+  public-url: https://app.nexo.example/
+  mail:
+    from: nexo@platform.example
+  ml:
+    fail-fast: false
+  encryption:
+    key: 3q2+7wABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhs=
+  security:
+    jwt:
+      secret: integration-test-4f9a1c7be2d05863-integration-test
+    registration:
+      enabled: true
+    login:
+      attempts-per-account: 5
+      attempts-per-address: 100000
+    platform-admin:
+      email: operator@nexo.example
+      password: platform-correct-horse
+    allowed-origins: https://app.nexo.example
+    metrics-token: scrape-9b1f7c3a5e2d4068-token
+  outbound:
+    # The stub servers of the tests
+    allowed-private-hosts: localhost
+  jobs:
+    poll-interval: 50ms
+  workflow:
+    poll-interval: 200ms
+  sync:
+    poll-interval: 100ms
+    overdue-check-interval: 300ms
+    batch-size: 50

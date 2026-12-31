@@ -6,22 +6,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
 
-/**
- * Tests for EmbeddingService.
- *
- * Unit tests (always run): verify fallback, dimensions, normalization.
- * Integration tests (enabled with -Dnexo.ml.test.real=true): download real ONNX model,
- *   verify semantic similarity actually works.
- */
 class EmbeddingServiceTest {
 
     private static EmbeddingService service;
 
     @BeforeAll
     static void setUp() {
-        service = new EmbeddingService(new SimpleMeterRegistry());
+        service = new EmbeddingService(new SimpleMeterRegistry(), "", false, false);
         service.init();
     }
 
@@ -68,39 +62,42 @@ class EmbeddingServiceTest {
         assertThat(a).isNotEqualTo(b);
     }
 
-    /**
-     * Integration test: verifies that the REAL model (when loaded) produces
-     * semantically meaningful similarity scores. Only runs when real model is available.
-     */
     @Test
-    @EnabledIfSystemProperty(named = "nexo.ml.test.real", matches = "true")
-    void real_model_produces_high_similarity_for_similar_texts() {
-        if (!service.isRealModelAvailable()) {
-            return; // skip if model not loaded
-        }
-        float[] a = service.embed("high revenue enterprise customers");
-        float[] b = service.embed("wealthy corporate clients");
-        float sim = cosine(a, b);
-        // all-MiniLM-L6-v2 typically produces 0.5-0.7 for paraphrases
-        // (compared to ~0.08 with previous pseudo-embeddings)
-        assertThat(sim).as("similar texts should have high cosine similarity").isGreaterThan(0.5f);
+    void fallback_vectors_are_reported_under_their_own_model_name() {
+        assertThat(service.isRealModelAvailable()).isFalse();
+        assertThat(service.getModelName()).isEqualTo("hash-fallback");
     }
 
     @Test
-    @EnabledIfSystemProperty(named = "nexo.ml.test.real", matches = "true")
-    void real_model_produces_low_similarity_for_unrelated_texts() {
-        if (!service.isRealModelAvailable()) {
-            return;
+    void missing_model_stops_startup_when_fail_fast_is_on() {
+        EmbeddingService strict = new EmbeddingService(new SimpleMeterRegistry(), "", true, false);
+        assertThatThrownBy(strict::init)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("nexo.ml.model-path");
+    }
+
+    /** Runs against the real model: -Dnexo.ml.test.model-path=/path/to/all-MiniLM-L6-v2 */
+    @Test
+    @EnabledIfSystemProperty(named = "nexo.ml.test.model-path", matches = ".+")
+    void real_model_separates_related_from_unrelated_texts() {
+        EmbeddingService real = new EmbeddingService(new SimpleMeterRegistry(),
+                System.getProperty("nexo.ml.test.model-path"), true, false);
+        real.init();
+        try {
+            float[] query = real.embed("high revenue enterprise customers");
+            float related = cosine(query, real.embed("large companies with strong sales"));
+            float unrelated = cosine(query, real.embed("pizza with pepperoni"));
+            assertThat(real.getModelName()).isEqualTo("sentence-transformers/all-MiniLM-L6-v2");
+            assertThat(related).isGreaterThan(0.4f);
+            assertThat(unrelated).isLessThan(0.2f);
+        } finally {
+            real.shutdown();
         }
-        float[] a = service.embed("high revenue customers");
-        float[] b = service.embed("pizza topping pepperoni");
-        float sim = cosine(a, b);
-        assertThat(sim).as("unrelated texts should have low cosine similarity").isLessThan(0.4f);
     }
 
     private static float cosine(float[] a, float[] b) {
         float dot = 0;
         for (int i = 0; i < a.length; i++) dot += a[i] * b[i];
-        return dot; // vectors are already normalized
+        return dot;
     }
 }

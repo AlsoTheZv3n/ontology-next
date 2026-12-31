@@ -2,16 +2,107 @@ type OntologyObject {
     id: ID!
     objectType: String!
     properties: JSON!
-    linkedObjects(linkType: String!): [OntologyObject!]!
+    "Counts the changes. Pass it as expectedVersion to detect concurrent updates."
+    version: Int!
+    linkedObjects(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [OntologyObject!]!
+    "The links themselves, with their properties and the object at the other end."
+    links(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [LinkedObject!]!
+    "Values of a metric in the order of time, at most the last 10000."
+    observations(metric: String!, range: ObservationRange): [Observation!]!
+    "Where the object can go from its state. Empty if its type has no lifecycle."
+    transitions: [StateTransition!]!
     createdAt: DateTime!
     updatedAt: DateTime
 }
 
+type StateTransition {
+    "Null for an object that has no state yet."
+    from: String
+    to: String!
+    "Only this action can make the transition."
+    action: String
+}
+
+type ObjectLink {
+    id: ID!
+    linkType: String!
+    sourceId: ID!
+    targetId: ID!
+    properties: JSON!
+}
+
+type LinkedObject {
+    "Of the link."
+    id: ID!
+    linkType: String!
+    properties: JSON!
+    object: OntologyObject!
+}
+
+enum LinkDirection {
+    OUTGOING
+    INCOMING
+    BOTH
+}
+
 type ObjectPage {
     items: [OntologyObject!]!
+    "Counted only when requested."
     totalCount: Int!
     hasNextPage: Boolean!
+    "Pass it in pagination to get the next page. Null on the last page."
     cursor: String
+}
+
+"All filters have to match. Values are compared according to the type of the property."
+input FilterInput {
+    property: String!
+    operator: FilterOperator!
+    "For IS_NULL: false to find objects that have the property."
+    value: JSON
+}
+
+enum FilterOperator {
+    EQUALS
+    NOT_EQUALS
+    GREATER_THAN
+    GREATER_OR_EQUAL
+    LESS_THAN
+    LESS_OR_EQUAL
+    "Part of a text, ignoring case, or an element of a list."
+    CONTAINS
+    IN
+    IS_NULL
+}
+
+input SortInput {
+    property: String!
+    descending: Boolean = false
+}
+
+input PaginationInput {
+    "At most 200."
+    limit: Int = 20
+    cursor: String
+}
+
+enum AggregateOperation {
+    COUNT
+    SUM
+    AVG
+    MIN
+    MAX
+}
+
+type AggregateResult {
+    group: JSON
+    value: JSON
+    count: Int!
+}
+
+type SemanticSearchResult {
+    object: OntologyObject!
+    similarity: Float!
 }
 
 type ObjectTypeSchema {
@@ -19,8 +110,12 @@ type ObjectTypeSchema {
     apiName: String!
     displayName: String!
     description: String
+    schemaVersion: Int!
     properties: [PropertyTypeSchema!]!
+    "Properties that identify an object, each list as a whole, the most reliable first."
+    keys: [[String!]!]!
     linkTypes: [LinkTypeSchema!]!
+    incomingLinkTypes: [LinkTypeSchema!]!
 }
 
 type PropertyTypeSchema {
@@ -29,44 +124,30 @@ type PropertyTypeSchema {
     dataType: String!
     isPrimaryKey: Boolean!
     isRequired: Boolean!
+    enumValues: [String!]!
+    description: String
+    "What a number counts: CHF, %, kg, or a UCUM code."
+    unit: String
+    "NONE, IDENTIFYING or CLINICAL"
+    sensitivity: String!
 }
 
 type LinkTypeSchema {
     apiName: String!
     displayName: String!
+    description: String
+    sourceObjectType: String!
     targetObjectType: String!
     cardinality: String!
-}
-
-input FilterInput {
-    property: String!
-    operator: FilterOperator!
-    value: JSON!
-}
-
-enum FilterOperator {
-    EQUALS
-    NOT_EQUALS
-    GREATER_THAN
-    LESS_THAN
-    CONTAINS
-    IN
-    IS_NULL
-}
-
-input PaginationInput {
-    limit: Int = 20
-    cursor: String
-}
-
-type SemanticSearchResult {
-    object: OntologyObject!
-    similarity: Float!
+    "What a link itself can say."
+    properties: [PropertyTypeSchema!]!
 }
 
 type GraphData {
     nodes: [GraphNode!]!
     edges: [GraphEdge!]!
+    "The graph is larger than what was returned (at most 1000 nodes)."
+    truncated: Boolean!
 }
 
 type GraphNode {
@@ -83,6 +164,7 @@ type GraphEdge {
     targetId: ID!
     linkType: String!
     label: String!
+    properties: JSON!
 }
 
 type SchemaVersion {
@@ -96,16 +178,76 @@ type SchemaVersion {
 
 type ObjectHistoryEntry {
     id: ID!
+    operation: String!
+    version: Int!
     schemaVersion: Int!
     properties: JSON!
     validFrom: DateTime!
     validTo: DateTime
-    changeSource: String!
-    changedBy: String!
+    changeSource: String
+    changedBy: String
 }
 
 type ObjectDiff {
     added: JSON!
     removed: JSON!
     changed: JSON!
+}
+
+type MetricSchema {
+    apiName: String!
+    displayName: String!
+    description: String
+    "What the values count. For money what they refer to, such as: per share."
+    unit: String
+    "The values are amounts of money and name their currency."
+    monetary: Boolean!
+    frequency: Frequency
+    "The only type of objects that has it. Null for any."
+    objectType: String
+    "NONE, IDENTIFYING or CLINICAL"
+    sensitivity: String!
+}
+
+enum Frequency {
+    DAILY
+    WEEKLY
+    MONTHLY
+    QUARTERLY
+    YEARLY
+}
+
+"All conditions have to match. Dates stand for their beginning in UTC."
+input ObservationRange {
+    "Periods that end on this day or later."
+    from: String
+    to: String
+    "Only the last ones."
+    latest: Int
+    frequency: Frequency
+    "Name of a data source. Without it, each period has the value of the best source."
+    source: String
+    "What was known on this day, before later corrections."
+    knownAt: String
+    "Every value a period ever had, from all sources."
+    history: Boolean = false
+}
+
+type Observation {
+    "Null for a value at a moment."
+    start: DateTime
+    end: DateTime!
+    value: JSON!
+    unit: String
+    currency: String
+    "Null for periods of an unusual length."
+    frequency: Frequency
+    "Name of the data source. Null if it was entered here."
+    source: String
+    "Where the value stands at the source."
+    reference: String
+    knownFrom: DateTime!
+    "When another value for the same period took its place."
+    supersededAt: DateTime
+    fetchedAt: DateTime!
 }

@@ -1,0 +1,601 @@
+{
+  "id": "finance",
+  "version": 1,
+  "name": "Finance research",
+  "description": "Companies, their officers and filings, and economic indicators, ready for SEC EDGAR, FRED and Finnhub",
+  "category": "FINANCE",
+  "icon": "landmark",
+  "schema": {
+    "objectTypes": [
+      {
+        "apiName": "Company",
+        "displayName": "Company",
+        "description": "A company, usually one whose shares are traded",
+        "icon": "building",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Name as the most reliable source writes it"
+          },
+          {
+            "apiName": "cik",
+            "displayName": "CIK",
+            "dataType": "STRING",
+            "description": "Central Index Key of the SEC, ten digits with leading zeros"
+          },
+          {
+            "apiName": "ticker",
+            "displayName": "Ticker",
+            "dataType": "STRING",
+            "description": "Symbol of the main share class. Unique only together with the exchange, and only at a point in time"
+          },
+          {
+            "apiName": "exchange",
+            "displayName": "Exchange",
+            "dataType": "STRING",
+            "description": "Market identifier code (ISO 10383), such as XNAS or XNYS"
+          },
+          {
+            "apiName": "isin",
+            "displayName": "ISIN",
+            "dataType": "STRING",
+            "description": "Identifier of the main share class (ISO 6166)"
+          },
+          {
+            "apiName": "lei",
+            "displayName": "LEI",
+            "dataType": "STRING",
+            "description": "Legal Entity Identifier (ISO 17442)"
+          },
+          {
+            "apiName": "sector",
+            "displayName": "Sector",
+            "dataType": "STRING",
+            "description": "Economic sector"
+          },
+          {
+            "apiName": "industry",
+            "displayName": "Industry",
+            "dataType": "STRING",
+            "description": "Industry within the sector"
+          },
+          {
+            "apiName": "sicCode",
+            "displayName": "SIC code",
+            "dataType": "STRING",
+            "description": "Standard Industrial Classification, four digits"
+          },
+          {
+            "apiName": "country",
+            "displayName": "Country",
+            "dataType": "STRING",
+            "description": "Country of the headquarters, code of two letters (ISO 3166-1)"
+          },
+          {
+            "apiName": "foundedYear",
+            "displayName": "Founded",
+            "dataType": "INTEGER",
+            "description": "Year of the foundation",
+            "unit": "a"
+          },
+          {
+            "apiName": "website",
+            "displayName": "Website",
+            "dataType": "STRING",
+            "description": "Address of the website"
+          },
+          {
+            "apiName": "sharesOutstanding",
+            "displayName": "Shares outstanding",
+            "dataType": "DECIMAL",
+            "description": "Number of shares in circulation, latest known",
+            "unit": "shares"
+          }
+        ]
+      },
+      {
+        "apiName": "Person",
+        "displayName": "Person",
+        "description": "A person who holds an office at a company, as published by the company or a regulator",
+        "icon": "user",
+        "properties": [
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Full name"
+          },
+          {
+            "apiName": "cik",
+            "displayName": "CIK",
+            "dataType": "STRING",
+            "description": "Central Index Key of the SEC for a reporting person"
+          },
+          {
+            "apiName": "birthYear",
+            "displayName": "Year of birth",
+            "dataType": "INTEGER",
+            "description": "Year of birth, if published",
+            "unit": "a"
+          }
+        ]
+      },
+      {
+        "apiName": "Filing",
+        "displayName": "Filing",
+        "description": "A document that a company submitted to a regulator",
+        "icon": "file-text",
+        "properties": [
+          {
+            "apiName": "accessionNumber",
+            "displayName": "Accession number",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Identifier of the filing at the SEC"
+          },
+          {
+            "apiName": "formType",
+            "displayName": "Form type",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Kind of the document, such as 10-K (annual report) or 8-K (current event)"
+          },
+          {
+            "apiName": "periodEnd",
+            "displayName": "Period end",
+            "dataType": "DATE",
+            "description": "Last day of the period the document reports on"
+          },
+          {
+            "apiName": "filedAt",
+            "displayName": "Filed",
+            "dataType": "DATE",
+            "isRequired": true,
+            "description": "Day on which it was submitted"
+          },
+          {
+            "apiName": "title",
+            "displayName": "Title",
+            "dataType": "STRING",
+            "description": "Description by the company"
+          },
+          {
+            "apiName": "url",
+            "displayName": "Source document",
+            "dataType": "STRING",
+            "description": "Address of the original document"
+          }
+        ]
+      },
+      {
+        "apiName": "MacroIndicator",
+        "displayName": "Macro indicator",
+        "description": "A time series about an economy, such as inflation or an interest rate",
+        "icon": "trending-up",
+        "properties": [
+          {
+            "apiName": "seriesId",
+            "displayName": "Series",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Identifier at the source, such as CPIAUCSL at FRED"
+          },
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "What is measured"
+          },
+          {
+            "apiName": "unitName",
+            "displayName": "Unit",
+            "dataType": "STRING",
+            "description": "Unit of the values, as the source writes it"
+          },
+          {
+            "apiName": "frequency",
+            "displayName": "Frequency",
+            "dataType": "ENUM",
+            "description": "How often there is a new value",
+            "enumValues": [
+              "DAILY",
+              "WEEKLY",
+              "MONTHLY",
+              "QUARTERLY",
+              "ANNUAL"
+            ]
+          },
+          {
+            "apiName": "seasonalAdjustment",
+            "displayName": "Seasonal adjustment",
+            "dataType": "STRING",
+            "description": "Whether seasonal effects were removed"
+          }
+        ]
+      },
+      {
+        "apiName": "Commodity",
+        "displayName": "Commodity",
+        "description": "A raw material that is traded",
+        "icon": "package",
+        "properties": [
+          {
+            "apiName": "code",
+            "displayName": "Code",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Short code, such as WTI or XAU"
+          },
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Name"
+          },
+          {
+            "apiName": "unitName",
+            "displayName": "Trading unit",
+            "dataType": "STRING",
+            "description": "Quantity a price refers to, such as barrel or troy ounce"
+          }
+        ]
+      },
+      {
+        "apiName": "Country",
+        "displayName": "Country",
+        "description": "A country",
+        "icon": "flag",
+        "properties": [
+          {
+            "apiName": "isoCode",
+            "displayName": "Code",
+            "dataType": "STRING",
+            "isPrimaryKey": true,
+            "isRequired": true,
+            "description": "Code of two letters (ISO 3166-1)"
+          },
+          {
+            "apiName": "name",
+            "displayName": "Name",
+            "dataType": "STRING",
+            "isRequired": true,
+            "description": "Name in English"
+          },
+          {
+            "apiName": "currency",
+            "displayName": "Currency",
+            "dataType": "STRING",
+            "description": "Code of three letters (ISO 4217)"
+          }
+        ]
+      }
+    ],
+    "linkTypes": [
+      {
+        "apiName": "is_officer_of",
+        "displayName": "is officer of",
+        "sourceType": "Person",
+        "targetType": "Company",
+        "cardinality": "MANY_TO_MANY",
+        "description": "A person holds or held an office at a company",
+        "properties": [
+          {
+            "apiName": "role",
+            "displayName": "Role",
+            "dataType": "STRING",
+            "description": "Title of the office, such as Chief Executive Officer"
+          },
+          {
+            "apiName": "since",
+            "displayName": "Since",
+            "dataType": "DATE",
+            "description": "First day in the office, if known"
+          },
+          {
+            "apiName": "until",
+            "displayName": "Until",
+            "dataType": "DATE",
+            "description": "Last day in the office. Empty while the person holds it"
+          }
+        ]
+      },
+      {
+        "apiName": "filed",
+        "displayName": "filed",
+        "sourceType": "Company",
+        "targetType": "Filing",
+        "cardinality": "ONE_TO_MANY",
+        "description": "The company that submitted the document"
+      },
+      {
+        "apiName": "headquartered_in",
+        "displayName": "is headquartered in",
+        "sourceType": "Company",
+        "targetType": "Country",
+        "cardinality": "MANY_TO_ONE",
+        "description": "Where the company is managed from"
+      },
+      {
+        "apiName": "competitor_of",
+        "displayName": "competes with",
+        "sourceType": "Company",
+        "targetType": "Company",
+        "cardinality": "MANY_TO_MANY",
+        "description": "Companies that offer similar products or services"
+      },
+      {
+        "apiName": "measured_for",
+        "displayName": "is measured for",
+        "sourceType": "MacroIndicator",
+        "targetType": "Country",
+        "cardinality": "MANY_TO_ONE",
+        "description": "The economy an indicator describes"
+      }
+    ],
+    "metrics": [
+      {
+        "apiName": "revenue",
+        "displayName": "Revenue",
+        "description": "Income from ordinary business in the period, before any costs",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "gross_profit",
+        "displayName": "Gross profit",
+        "description": "Revenue minus the cost of what was sold",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "operating_income",
+        "displayName": "Operating income",
+        "description": "Profit from the business before interest and taxes",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "net_income",
+        "displayName": "Net income",
+        "description": "Profit after all costs, interest and taxes; negative for a loss",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "eps_diluted",
+        "displayName": "Diluted earnings per share",
+        "description": "Net income per share, counting shares that options and convertibles could still create",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "eps_reported",
+        "displayName": "Earnings per share as reported to the market",
+        "description": "What the company announced for the quarter, often without one-time effects; compare it with the expected earnings",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "eps_estimate",
+        "displayName": "Expected earnings per share",
+        "description": "Average of what analysts expected before the announcement",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "dividend_per_share",
+        "displayName": "Dividend per share",
+        "description": "Dividends declared in the period for one share",
+        "unit": "per share",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "operating_cash_flow",
+        "displayName": "Operating cash flow",
+        "description": "Money that the business brought in during the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "capital_expenditure",
+        "displayName": "Capital expenditure",
+        "description": "Money spent on property, plant and equipment during the period, as a positive number",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "total_assets",
+        "displayName": "Total assets",
+        "description": "Everything the company owns at the end of the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "total_liabilities",
+        "displayName": "Total liabilities",
+        "description": "Everything the company owes at the end of the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "stockholders_equity",
+        "displayName": "Stockholders' equity",
+        "description": "Assets minus liabilities at the end of the period",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "long_term_debt",
+        "displayName": "Long-term debt",
+        "description": "Loans and bonds that are due after more than a year",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "cash",
+        "displayName": "Cash and cash equivalents",
+        "description": "Money and deposits that are available at once",
+        "monetary": true,
+        "objectType": "Company"
+      },
+      {
+        "apiName": "shares_outstanding",
+        "displayName": "Shares outstanding",
+        "description": "Number of shares held by all shareholders",
+        "unit": "shares",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "employees",
+        "displayName": "Employees",
+        "description": "Number of people employed",
+        "unit": "people",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "close_price",
+        "displayName": "Closing price",
+        "description": "Last price of the share on a trading day, not adjusted for dividends",
+        "unit": "per share",
+        "monetary": true,
+        "frequency": "DAILY",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "volume",
+        "displayName": "Trading volume",
+        "description": "Shares traded on a day",
+        "unit": "shares",
+        "frequency": "DAILY",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "market_cap",
+        "displayName": "Market capitalisation",
+        "description": "Price of all shares together",
+        "monetary": true,
+        "frequency": "DAILY",
+        "objectType": "Company"
+      },
+      {
+        "apiName": "indicator_value",
+        "displayName": "Value of the indicator",
+        "description": "The unit is the property unitName of the indicator",
+        "objectType": "MacroIndicator"
+      },
+      {
+        "apiName": "commodity_price",
+        "displayName": "Price",
+        "description": "Price of one unit of the commodity",
+        "monetary": true,
+        "objectType": "Commodity"
+      }
+    ],
+    "matchRules": {
+      "Company": {
+        "keys": [
+          {
+            "properties": [
+              "cik"
+            ],
+            "merge": true
+          },
+          {
+            "properties": [
+              "lei"
+            ],
+            "merge": true
+          },
+          {
+            "properties": [
+              "isin"
+            ],
+            "merge": true
+          },
+          {
+            "properties": [
+              "ticker",
+              "exchange"
+            ],
+            "merge": true
+          }
+        ],
+        "similarity": {
+          "property": "name",
+          "normalization": "LEGAL_NAME",
+          "review": 0.93
+        }
+      },
+      "Person": {
+        "keys": [
+          {
+            "properties": [
+              "cik"
+            ],
+            "merge": true
+          }
+        ],
+        "similarity": {
+          "property": "name",
+          "normalization": "PERSON_NAME",
+          "review": 0.85,
+          "merge": 0.97,
+          "within": "is_officer_of"
+        }
+      },
+      "Filing": {
+        "keys": [
+          {
+            "properties": [
+              "accessionNumber"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "MacroIndicator": {
+        "keys": [
+          {
+            "properties": [
+              "seriesId"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "Commodity": {
+        "keys": [
+          {
+            "properties": [
+              "code"
+            ],
+            "merge": true
+          }
+        ]
+      },
+      "Country": {
+        "keys": [
+          {
+            "properties": [
+              "isoCode"
+            ],
+            "merge": true
+          }
+        ]
+      }
+    }
+  }
+}

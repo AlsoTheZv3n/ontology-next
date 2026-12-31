@@ -1,17 +1,21 @@
 package com.nexoai.ontology.core.crypto;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 
 /**
@@ -29,9 +33,8 @@ import java.util.List;
  *   1. Generate new key, set NEXO_ENCRYPTION_KEY=<new>.
  *   2. Move the old key to NEXO_ENCRYPTION_KEY_LEGACY=<old>.
  *   3. Restart — both keys can now decrypt; new writes use the active key.
- *   4. Re-encrypt persisted secrets at leisure (admin job — out of scope here,
- *      tracked in gap-15 todo as a follow-up).
- *   5. Once everything is re-encrypted, drop the legacy env var and restart.
+ *   4. The same start encrypts all stored secrets again ({@link SecretUpkeep}); the log reports how many.
+ *   5. Drop the legacy env var and restart.
  *
  * If nexo.encryption.key is missing OR not 32 bytes after base64 decode, the
  * bean fails to construct. Failing fast at boot is intentional — silently running
@@ -49,6 +52,7 @@ public class CryptoService {
     private final SecretKey activeKey;
     private final List<SecretKey> legacyKeys;
 
+    @Autowired
     public CryptoService(@Value("${nexo.encryption.key:}") String activeBase64,
                           @Value("${nexo.encryption.key.legacy:}") String legacyCsv) {
         this.activeKey = parseKey(activeBase64, "nexo.encryption.key");
@@ -111,6 +115,20 @@ public class CryptoService {
         return new SecretKeySpec(raw, "AES");
     }
 
+    /**
+     * Keyed hash, for comparing values that must not be stored. Without the key nobody can find out by
+     * trying whether a certain address is behind a hash.
+     */
+    public String hash(String value) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(activeKey.getEncoded(), "HmacSHA256"));
+            return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (GeneralSecurityException e) {
+            throw new IllegalStateException("HmacSHA256 unavailable", e);
+        }
+    }
+
     public String encrypt(String plaintext) {
         if (plaintext == null) return null;
         try {
@@ -150,6 +168,16 @@ public class CryptoService {
             }
             throw new IllegalStateException(
                     "decryption failed with all configured keys", primaryFailure);
+        }
+    }
+
+    /** False for a value that was encrypted before the last key rotation. */
+    public boolean usesActiveKey(String b64) {
+        try {
+            decryptWith(activeKey, Base64.getDecoder().decode(b64));
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 
