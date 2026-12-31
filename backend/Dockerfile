@@ -20,7 +20,7 @@ RUN wget -q -O model.onnx "$MODEL_URL/onnx/model.onnx" \
       'be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037  tokenizer.json' | sha256sum -c -
 
 # glibc is required: the native libraries of the tokenizer and of ONNX Runtime do not load on Alpine
-FROM eclipse-temurin:21.0.13.1_2-jre-jammy
+FROM eclipse-temurin:22.0.2_9-jre-jammy
 RUN useradd --system --uid 10001 --create-home nexo
 WORKDIR /app
 COPY --from=model /model /app/model
