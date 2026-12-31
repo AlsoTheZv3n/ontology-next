@@ -34,6 +34,8 @@ public class EntityResolutionEngine {
     /** An equal identifier, although a more reliable one differs. */
     static final double CONTRADICTION = 0.8;
     private static final int MAX_CANDIDATES = 200;
+    /** Longer texts are no names. The comparison takes time that grows with the square of the length. */
+    static final int MAX_LENGTH = 200;
 
     public enum MatchType { EXACT, FUZZY }
 
@@ -109,10 +111,10 @@ public class EntityResolutionEngine {
         return Math.round(similarity * 1000) / 1000.0;
     }
 
-    /** Similarity between 0 and 1 that favours a common beginning, as in "Acme Corp" and "Acme Corporation". */
+    /** Similarity between 0 and 1 that favours a common beginning, as in "Acme Corp" and "Acme Corporation". Long texts are equal or not. */
     static double jaroWinkler(String a, String b) {
         if (a.equals(b)) return 1.0;
-        if (a.isEmpty() || b.isEmpty()) return 0.0;
+        if (a.isEmpty() || b.isEmpty() || Math.max(a.length(), b.length()) > MAX_LENGTH) return 0.0;
         int window = Math.max(0, Math.max(a.length(), b.length()) / 2 - 1);
         boolean[] matchedA = new boolean[a.length()], matchedB = new boolean[b.length()];
         int matches = 0;

@@ -10,11 +10,13 @@ import com.nexoai.ontology.core.schema.TypeDefinition;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -90,5 +92,14 @@ class EntityResolutionEngineTest {
         assertThat(EntityResolutionEngine.jaroWinkler("dixon", "dicksonx")).isCloseTo(0.813, within(0.001));
         assertThat(EntityResolutionEngine.jaroWinkler("abc", "xyz")).isZero();
         assertThat(EntityResolutionEngine.jaroWinkler("", "")).isEqualTo(1.0);
+    }
+
+    @Test
+    void long_texts_are_equal_or_not() {
+        String text = "x".repeat(100_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> assertThat(EntityResolutionEngine.jaroWinkler(text + "1", text + "2")).isZero());
+        assertThat(EntityResolutionEngine.jaroWinkler(text, "x".repeat(100_000))).isEqualTo(1.0);
+        String name = "n".repeat(EntityResolutionEngine.MAX_LENGTH - 1);
+        assertThat(EntityResolutionEngine.jaroWinkler(name + "1", name + "2")).isGreaterThan(0.99);
     }
 }
