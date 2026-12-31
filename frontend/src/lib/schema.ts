@@ -6,6 +6,8 @@ export const useObjectTypes = () => useQuery({ queryKey: ['schema', 'types'], qu
 export const useLinkTypes = () => useQuery({ queryKey: ['schema', 'links'], queryFn: () => api<LinkType[]>('/api/v1/ontology/link-types') })
 export const useDataProfiles = (enabled: boolean) => useQuery({ queryKey: ['data-profiles'], queryFn: () => api<DataProfile[]>('/api/v1/data-profiles'), enabled })
 export const useComputed = () => useQuery({ queryKey: ['schema', 'computed'], queryFn: () => api<{ objectType: string; propertyId: string; property: string; formula: string }[]>('/api/v1/computed-properties') })
+export interface Model { provider: string; model: string; local: boolean }
+export const useLanguageModels = (enabled = true) => useQuery({ queryKey: ['language-models'], queryFn: () => api<{ allowed: string[] | null; inUse: Model | null; configured: Model[]; namesHidden: boolean }>('/api/v1/settings/language-models'), enabled })
 export const useMetrics = (objectType?: string) => useQuery({ queryKey: ['schema', 'metrics', objectType], queryFn: () => api<Metric[]>('/api/v1/metrics', { query: { objectType } }), enabled: objectType !== '' })
 
 const OPERATORS = { EQUALS: 'is', NOT_EQUALS: 'is not', CONTAINS: 'contains', GREATER_THAN: '>', GREATER_OR_EQUAL: '≥', LESS_THAN: '<', LESS_OR_EQUAL: '≤', IS_NULL: 'is empty' } as const

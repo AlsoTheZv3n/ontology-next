@@ -35,7 +35,8 @@ type Query {
     getPendingActions(limit: Int = 50): [ActionLogEntry!]!
 
     # Text and agent
-    extractProperties(rawText: String!, targetObjectType: String!): JSON!
+    "What a language model finds in a text, as a proposal for an object. Nothing is stored"
+    extractProperties(rawText: String!, targetObjectType: String!): Extraction!
     getAgentAuditLog(limit: Int = 50): [AgentAuditEntry!]!
 }
 

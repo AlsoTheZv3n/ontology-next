@@ -35,6 +35,21 @@ class PseudonymsTest {
     }
 
     @Test
+    void a_passage_is_found_in_the_text_that_was_hidden() {
+        names.add("person", "Eva Muster", "Eva Muster");
+        names.add("birthDate", "1951-02-03", "3.2.1951");
+        String text = "Frau Eva Muster, geb. 3.2.1951,\n  zahlt 1512 CHF für 12 Tage in  Bern, sagt Eva Muster.";
+        Map<String, String> passages = new LinkedHashMap<>(Map.of("[person-1]", "Eva Muster", "person-1", "Eva Muster", "Frau [person-1], geb. [birthDate-1]", "Frau Eva Muster, geb. 3.2.1951",
+                "[birthDate-1], zahlt 1512 chf", "3.2.1951,\n  zahlt 1512 CHF", "12", "12", "51", "51", "in Bern, sagt [person-1].", "in  Bern, sagt Eva Muster."));
+        passages.forEach((hidden, expected) -> {
+            Pseudonyms.Passage at = names.locate(text, hidden);
+            assertThat(text.substring(at.start(), at.end())).as(hidden).isEqualTo(expected);
+        });
+        assertThat(names.locate(text, "12").start()).as("not the one within 1512").isEqualTo(text.indexOf("12 Tage"));
+        for (String wrong : new String[]{"Basel", "", " ", "[person-2]", "1951-02-03"}) assertThat(names.locate(text, wrong)).as(wrong).isNull();
+    }
+
+    @Test
     void the_state_can_be_kept() {
         names.add("familyName", "Muster", "Muster");
         Pseudonyms later = new Pseudonyms(JSON.readValue(JSON.writeValueAsString(names.state()), Pseudonyms.State.class));

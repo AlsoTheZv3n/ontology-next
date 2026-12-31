@@ -4,11 +4,8 @@
 """
 import argparse
 import json
-import os
 import sys
 import time
-import urllib.error
-import urllib.request
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
@@ -16,28 +13,15 @@ import checks
 import dataset
 
 HERE = Path(__file__).parent
+sys.path.append(str(HERE.parent))
+from client import Client  # noqa: E402
 ASK = """mutation($message: String!) { agentChat(message: $message) { message inputTokens outputTokens cost toolCalls { tool input error } } }"""
 
 
-class Platform:
-    def __init__(self, url, key):
-        self.url, self.key, self.ids = url.rstrip("/"), key, {}
-
-    def call(self, method, path, body=None):
-        request = urllib.request.Request(self.url + path, method=method, data=None if body is None else json.dumps(body).encode(),
-                                         headers={"Authorization": "Bearer " + self.key, "Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(request, timeout=300) as response:
-                text = response.read().decode()
-        except urllib.error.HTTPError as e:
-            raise SystemExit(f"{method} {path}: {e.code} {e.read().decode()[:500]}")
-        return json.loads(text, parse_float=Decimal) if text else None
-
-    def graphql(self, query, **variables):
-        result = self.call("POST", "/graphql", {"query": query, "variables": variables})
-        if result.get("errors"):
-            raise RuntimeError(result["errors"][0]["message"])
-        return result["data"]
+class Platform(Client):
+    def __init__(self):
+        super().__init__()
+        self.ids = {}
 
     def load(self):
         self.call("POST", "/api/v1/templates/finance/install")
@@ -94,7 +78,7 @@ def main():
     parser.add_argument("--only", type=int, help="number of one question")
     parser.add_argument("--out", help="file for all answers")
     options = parser.parse_args()
-    platform = Platform(os.environ.get("NEXO_URL", "http://localhost:8081"), os.environ.get("NEXO_API_KEY") or sys.exit("Set NEXO_API_KEY"))
+    platform = Platform()
     if options.load:
         platform.load()
     questions = json.loads((HERE / "questions.json").read_text())

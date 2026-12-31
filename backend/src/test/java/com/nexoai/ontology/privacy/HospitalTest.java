@@ -62,7 +62,7 @@ abstract class HospitalTest extends IntegrationTest {
         owner.graphql("mutation { executeAction(actionType: \"closePatient\", objectId: \"" + patient + "\", params: {street: \"Kuhgasse 99\"}) { status } }", Map.of()).data("executeAction");
         owner.put("/api/v1/objects?objectType=Patient&externalId=x1", Map.of("identifier", "MRN-2", "familyName", "Zwingliweg2")).expect(200);
         String workflow = owner.post("/api/v1/workflows", Map.of("name", "w", "trigger", Map.of("type", "OBJECT_CREATED", "objectType", "Condition"),
-                "steps", List.of(Map.of("type", "LOG", "message", "New: ${object.properties.text}")))).expect(201).json().path("id").asString();
+                "steps", List.of(Map.of("type", "LOG", "message", "New: ${trigger.object.properties.text}")))).expect(201).json().path("id").asString();
         condition(patient, "Xanthelasma chronica");
         eventually(() -> owner.get("/api/v1/workflows/" + workflow + "/runs").json().at("/0/status").asString("").equals("COMPLETED"));
         String run = owner.get("/api/v1/workflows/" + workflow + "/runs").json().at("/0/id").asString();

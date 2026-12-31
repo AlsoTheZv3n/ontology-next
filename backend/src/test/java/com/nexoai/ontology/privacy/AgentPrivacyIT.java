@@ -96,6 +96,19 @@ class AgentPrivacyIT extends HospitalTest {
     }
 
     @Test
+    void a_text_is_read_without_the_names_in_it() {
+        String text = "Frau Zwingliweg1, geb. 3.2.1951, wohnt an der Kuhgasse 1. Tel. 079 192 20 65.";
+        call("proposeValues", Map.of("values", List.of(
+                Map.of("property", "familyName", "value", "[familyName-1]", "quote", "Frau [familyName-1]", "confidence", 0.9),
+                Map.of("property", "birthDate", "value", "[birthDate-1]", "quote", "geb. [birthDate-1]", "confidence", 0.8))));
+        JsonNode found = tenant.api().graphql("query($t: String!) { extractProperties(rawText: $t, targetObjectType: \"Patient\") { properties values { quote start end confidence } rejected { reason } } }", Map.of("t", text)).data("extractProperties");
+        assertThat(sent()).doesNotContainIgnoringCase(NAMES.toArray(String[]::new)).doesNotContain("079", "3.2.1951").contains("Frau [familyName-1], geb. [birthDate-1]");
+        assertThat(found.path("properties")).isEqualTo(mapper.readTree("{\"familyName\": \"Zwingliweg1\", \"birthDate\": \"1951-02-03\"}"));
+        assertThat(found.path("values")).isEqualTo(mapper.readTree("""
+                [{"quote": "Frau Zwingliweg1", "start": 0, "end": 16, "confidence": 0.9}, {"quote": "geb. 3.2.1951", "start": 18, "end": 31, "confidence": 0.8}]"""));
+    }
+
+    @Test
     void the_meaning_of_the_placeholders_is_encrypted_and_forgotten() {
         say("Hello [familyName-1].");
         String session = chat(tenant.api(), null, "I am looking for Zwingliweg1").path("sessionId").asString();

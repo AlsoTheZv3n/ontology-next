@@ -1,13 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { label, showNumber, showValue } from '@/lib/format'
 import { api, gql } from '@/lib/http'
-import { operatorName, operatorsFor, parse, readProperties, useObjectTypes, type Operator } from '@/lib/schema'
+import { asText, operatorName, operatorsFor, parse, readProperties, useLanguageModels, useObjectTypes, type Operator } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import type { Json, ObjectItem, ObjectType, PropertyType } from '@/lib/types'
-import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Loading, Page, Select, Table } from '@/ui'
+import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Loading, Page, Select, Table, Textarea } from '@/ui'
 import { PropertyInput } from '@/ui/PropertyInput'
 
 interface Condition { property: string; operator: Operator; value: Json }
@@ -137,12 +137,51 @@ function Create({ type, onClose }: { type: ObjectType; onClose: () => void }) {
     mutationFn: (form: HTMLFormElement) => Promise.resolve().then(() => api<ObjectItem>('/api/v1/objects', { body: { objectType: type.apiName, properties: readProperties(form, type.properties) } })),
     onSuccess: o => { queries.invalidateQueries({ queryKey: ['objects', type.apiName] }); navigate(`/objects/${o.id}`) },
   })
+  const form = useRef<HTMLFormElement>(null)
+  const [found, setFound] = useState<Extraction | null>(null)
+  const fill = (extraction: Extraction) => {
+    setFound(extraction)
+    for (const v of extraction.values) {
+      const input = form.current?.elements.namedItem(v.property)
+      if (input instanceof HTMLInputElement || input instanceof HTMLSelectElement || input instanceof HTMLTextAreaElement) input.value = asText(v.value)
+    }
+  }
+  const hint = (p: PropertyType) => {
+    const v = found?.values.find(f => f.property === p.apiName)
+    return v ? `“${v.quote}” – ${Math.round(v.confidence * 100)} % sure${v.confidence <= 0.5 ? ', please check' : ''}` : p.description
+  }
   return (
     <Dialog title={`New: ${type.displayName}`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" form="create" disabled={create.isPending}>Create</Button></>}>
-      <form id="create" className="space-y-4" onSubmit={e => { e.preventDefault(); create.mutate(e.currentTarget) }}>
-        {type.properties.map(p => <Field key={p.id} label={p.displayName + (p.isRequired ? ' *' : '')} hint={p.description}><PropertyInput property={p} name={p.apiName} required={p.isRequired} /></Field>)}
+      <FromText type={type} onFound={fill} />
+      <form id="create" ref={form} className="space-y-4" onSubmit={e => { e.preventDefault(); create.mutate(e.currentTarget) }}>
+        {type.properties.map(p => <Field key={p.id} label={p.displayName + (p.isRequired ? ' *' : '')} hint={hint(p)}><PropertyInput property={p} name={p.apiName} required={p.isRequired} /></Field>)}
       </form>
       <ErrorBox error={create.error} />
     </Dialog>
+  )
+}
+
+interface Extraction { values: { property: string; value: Json; confidence: number; quote: string }[] }
+const EXTRACT = 'query($text: String!, $type: String!) { extractProperties(rawText: $text, targetObjectType: $type) { values { property value confidence quote } } }'
+
+/** Lets the language model propose values. The person sees them in the form and creates the object. */
+function FromText({ type, onFound }: { type: ObjectType; onFound: (found: Extraction) => void }) {
+  const { can } = useSession()
+  const [text, setText] = useState('')
+  const setting = useLanguageModels(can('agent:use'))
+  const extract = useMutation({ mutationFn: () => gql<{ extractProperties: Extraction }>(EXTRACT, { text, type: type.apiName }).then(d => d.extractProperties), onSuccess: onFound })
+  const model = setting.data?.inUse
+  if (!model) return null
+  return (
+    <details className="mb-5 rounded-lg border border-outline-variant/40 p-3">
+      <summary className="cursor-pointer text-sm">Fill in from a text</summary>
+      <form className="mt-3 space-y-3" onSubmit={e => { e.preventDefault(); extract.mutate() }}>
+        <Field label="Text" hint={model.local ? 'It is read by a model on your own infrastructure.' : `It is sent to ${model.provider}${setting.data?.namesHidden ? ', without the names of people that are known here' : ''}.`}>
+          <Textarea rows={5} maxLength={20000} value={text} onChange={e => setText(e.target.value)} /></Field>
+        <div className="flex items-center gap-3"><Button type="submit" disabled={!text.trim() || extract.isPending}>Suggest values</Button>
+          {extract.data && <p role="status" className="text-sm text-on-surface-dim">{extract.data.values.length === 0 ? 'The text states none of these values.' : `${extract.data.values.length} found. Check them before you create the object.`}</p>}</div>
+        <ErrorBox error={extract.error} />
+      </form>
+    </details>
   )
 }

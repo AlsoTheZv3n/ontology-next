@@ -35,3 +35,37 @@ type AgentAuditEntry {
     cost: Float
     performedAt: DateTime!
 }
+
+"A proposal. Give properties to createObject after somebody has looked at it."
+type Extraction {
+    objectType: String!
+    values: [ExtractedValue!]!
+    "The values as createObject takes them."
+    properties: JSON!
+    "Required properties that the text does not state."
+    missing: [String!]!
+    "What the model proposed although it does not fit the property or is not in the text."
+    rejected: [RejectedValue!]!
+    model: String!
+    inputTokens: Int!
+    outputTokens: Int!
+    "Null if the operator has entered no prices."
+    cost: Float
+}
+
+type ExtractedValue {
+    property: String!
+    value: JSON!
+    "0 to 1, as the model says; at most 0.5 if the passage does not contain the value."
+    confidence: Float!
+    "Position of the first character of the passage in the text, and the one after the last."
+    start: Int!
+    end: Int!
+    quote: String!
+}
+
+type RejectedValue {
+    property: String!
+    value: String!
+    reason: String!
+}

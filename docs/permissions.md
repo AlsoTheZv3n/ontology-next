@@ -16,7 +16,7 @@ names and cannot exceed those of its creator. Which data these functions show ca
 | `actions:execute` | | ✓ | ✓ | ✓ | run actions |
 | `actions:approve` | | | ✓ | ✓ | approve actions that wait for confirmation |
 | `actions:manage` | | | ✓ | ✓ | define action types |
-| `agent:use` | | ✓ | ✓ | ✓ | chat with the agent |
+| `agent:use` | | ✓ | ✓ | ✓ | chat with the agent, extract values from texts |
 | `comments:write` | | ✓ | ✓ | ✓ | comment on objects |
 | `reports:read` | ✓ | ✓ | ✓ | ✓ | read dashboards, reports and usage |
 | `reports:write` | | ✓ | ✓ | ✓ | create dashboards |

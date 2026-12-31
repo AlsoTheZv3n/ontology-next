@@ -1,6 +1,6 @@
 # Language models
 
-The agent, and the extraction of values from texts, send data to the language model that the operator configured. Which data that may be is decided here.
+The agent, and the [extraction of values from texts](extraction.md), send data to the language model that the operator configured. Which data that may be is decided here.
 
 ## Which models
 

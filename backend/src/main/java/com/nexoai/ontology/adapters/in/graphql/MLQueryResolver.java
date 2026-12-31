@@ -9,7 +9,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 
 import java.util.List;
-import java.util.Map;
 
 @Controller
 @RequiredArgsConstructor
@@ -29,8 +28,8 @@ public class MLQueryResolver {
     }
 
     @QueryMapping
-    @PreAuthorize("hasAuthority('schema:read')")
-    public Map<String, Object> extractProperties(@Argument String rawText, @Argument String targetObjectType) {
-        return extraction.extractProperties(rawText, targetObjectType);
+    @PreAuthorize("hasAuthority('agent:use')")
+    public PropertyExtractionService.Extraction extractProperties(@Argument String rawText, @Argument String targetObjectType) {
+        return extraction.extract(rawText, targetObjectType);
     }
 }

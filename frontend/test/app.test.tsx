@@ -307,6 +307,28 @@ test('a function is tried out before it is saved', async () => {
   expect(calls.find(c => c.method === 'PUT')!.body).toEqual({ description: null, parameters: ['weight', 'height'], expression: 'round(weight / (height * height), 1)' })
 })
 
+test('a text fills the form, and the person creates the object', async () => {
+  const text = 'Alder AG has twelve people'
+  const calls = platform(c => {
+    if (c.path === '/api/v1/settings/language-models') return { body: { allowed: null, inUse: { provider: 'ollama', model: 'small', local: true }, configured: [], namesHidden: false } }
+    if (c.path === '/graphql' && JSON.stringify(c.body).includes('extractProperties')) return { body: { data: { extractProperties: { values: [
+      { property: 'name', value: 'Alder AG', confidence: 0.98, quote: 'Alder AG' }, { property: 'employees', value: 12, confidence: 0.5, quote: 'twelve people' }] } } } }
+    if (c.path === '/graphql') return { body: { data: { searchObjects: { items: [], totalCount: 0, hasNextPage: false, cursor: null } } } }
+    if (c.path === '/api/v1/objects/o1') return { body: object('o1', { name: 'Alder AG' }) }
+    if (c.path === '/api/v1/objects' && c.method === 'POST') return { status: 201, body: object('o1', { name: 'Alder AG' }) }
+  })
+  open('/browse/Company')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'New' }))
+  await user.click(await screen.findByText('Fill in from a text'))
+  await user.type(screen.getByLabelText(/^Text/), text)
+  await user.click(screen.getByRole('button', { name: 'Suggest values' }))
+  expect(await screen.findByText('“twelve people” – 50 % sure, please check')).toBeTruthy()
+  expect(calls.some(c => c.path === '/api/v1/objects')).toBe(false)
+  await user.click(screen.getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(calls.find(c => c.path === '/api/v1/objects')?.body).toEqual({ objectType: 'Company', properties: { name: 'Alder AG', employees: 12 } }))
+})
+
 test('a page that fails says why', async () => {
   platform(c => c.path === '/api/v1/connectors' ? { status: 503, body: { detail: 'The database is being maintained' } } : undefined)
   open('/connectors')

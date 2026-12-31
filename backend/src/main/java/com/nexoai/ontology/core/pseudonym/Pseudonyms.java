@@ -87,6 +87,13 @@ public final class Pseudonyms {
 
     /** The text without the values that are known here. Doing it twice changes nothing. */
     public String hide(String text) {
+        return replace(text, null);
+    }
+
+    /** What was replaced: {@code hiddenStart} and {@code hiddenEnd} are the place of the placeholder in the result. */
+    private record Replaced(int start, int end, int hiddenStart, int hiddenEnd) {}
+
+    private String replace(String text, List<Replaced> replaced) {
         if (text == null || byFirstWord.isEmpty()) return text;
         StringBuilder hidden = null;
         int copied = 0;
@@ -107,10 +114,43 @@ public final class Pseudonyms {
                 continue;
             }
             if (hidden == null) hidden = new StringBuilder();
-            hidden.append(text, copied, start).append('[').append(texts.get(longest)).append(']');
+            int at = hidden.append(text, copied, start).length();
+            hidden.append('[').append(texts.get(longest)).append(']');
             copied = from = start + longest.length();
+            if (replaced != null) replaced.add(new Replaced(start, copied, at, hidden.length()));
         }
         return hidden == null ? text : hidden.append(text, copied, text.length()).toString();
+    }
+
+    /** A part of a text, from {@code start} until before {@code end}. */
+    public record Passage(int start, int end) {}
+
+    /**
+     * Where a passage of the hidden text is in the text itself. Case and white space do not matter, and a whole word is preferred to a part of one.
+     *
+     * @return null if there is no such passage
+     */
+    public Passage locate(String text, String passage) {
+        List<String> words = Stream.of(passage.strip().split("\\s+")).filter(w -> !w.isEmpty()).map(Pattern::quote).toList();
+        if (words.isEmpty()) return null;
+        List<Replaced> replaced = new ArrayList<>();
+        String hidden = replace(text, replaced), pattern = String.join("\\s+", words);
+        for (String attempt : List.of("(?<![\\p{L}\\p{N}])" + pattern + "(?![\\p{L}\\p{N}])", pattern)) {
+            Matcher found = Pattern.compile(attempt, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE).matcher(hidden);
+            if (found.find()) return new Passage(original(replaced, found.start(), true), original(replaced, found.end(), false));
+        }
+        return null;
+    }
+
+    /** A position in the text for one in the hidden text. One within a placeholder is moved to the start or the end of the value. */
+    private static int original(List<Replaced> replaced, int position, boolean start) {
+        int shift = 0;
+        for (Replaced r : replaced) {
+            if (position <= r.hiddenStart()) break;
+            if (position < r.hiddenEnd()) return start ? r.start() : r.end();
+            shift = r.end() - r.hiddenEnd();
+        }
+        return position + shift;
     }
 
     private List<String> startingWith(String word) {

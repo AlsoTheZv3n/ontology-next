@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { showNumber, showTime } from '@/lib/format'
 import { api, download } from '@/lib/http'
+import { useLanguageModels } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loaded, Page, Select, StatusBadge, Table } from '@/ui'
 
@@ -96,13 +97,11 @@ function Medical() {
   )
 }
 
-interface Model { provider: string; model: string; local: boolean }
-
 /** Which language models may receive data of the workspace. */
 function LanguageModels() {
   const queries = useQueryClient()
   const { can } = useSession()
-  const setting = useQuery({ queryKey: ['language-models'], queryFn: () => api<{ allowed: string[] | null; inUse: Model | null; configured: Model[]; namesHidden: boolean }>('/api/v1/settings/language-models') })
+  const setting = useLanguageModels()
   const allow = useMutation({ mutationFn: (allowed: string[] | null) => api('/api/v1/settings/language-models', { method: 'PUT', body: { allowed } }), onSuccess: () => queries.invalidateQueries({ queryKey: ['language-models'] }) })
   return (
     <Card title="Language model">
