@@ -15,6 +15,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.function.Predicate;
 
 /**
  * Sentence embeddings with all-MiniLM-L6-v2 (384 dimensions) on ONNX Runtime.
@@ -139,16 +140,18 @@ public class EmbeddingService {
         }
     }
 
-    public float[] embedObject(JsonNode properties) {
-        return embed(objectText(properties));
+    /** @param left which properties are left out, because they identify people */
+    public float[] embedObject(JsonNode properties, Predicate<String> left) {
+        return embed(objectText(properties, left));
     }
 
     /** The text of an object that is embedded: its string and number properties. */
-    public static String objectText(JsonNode properties) {
+    public static String objectText(JsonNode properties, Predicate<String> left) {
         if (properties == null) return "";
         StringBuilder sb = new StringBuilder();
         properties.properties().forEach(entry -> {
             JsonNode value = entry.getValue();
+            if (left.test(entry.getKey())) return;
             if (value.isString() || value.isNumber()) {
                 sb.append(entry.getKey()).append(": ").append(value.asString()).append(". ");
             } else if (value.path("code").isString() && value.path("display").isString()) {   // a coded value

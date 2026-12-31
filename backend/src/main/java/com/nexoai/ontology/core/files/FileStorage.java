@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.files;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -28,7 +29,7 @@ import java.util.UUID;
 /**
  * Files of a tenant: uploads for connectors and finished exports. They live in the database, under the
  * same isolation and in the same backup as the rest of the tenant's data, and are read and written in
- * chunks, so the size of a file does not matter for memory.
+ * chunks, so the size of a file does not matter for memory. The content is encrypted, because it can name people.
  */
 @Service
 public class FileStorage {
@@ -47,10 +48,12 @@ public class FileStorage {
     private static final int CHUNK = 1024 * 1024;
 
     private final JdbcTemplate jdbc;
+    private final FieldVault vault;
     private final long maxUpload;
 
-    public FileStorage(JdbcTemplate jdbc, @Value("${nexo.files.max-upload-size:100MB}") DataSize maxUpload) {
+    public FileStorage(JdbcTemplate jdbc, FieldVault vault, @Value("${nexo.files.max-upload-size:100MB}") DataSize maxUpload) {
         this.jdbc = jdbc;
+        this.vault = vault;
         this.maxUpload = maxUpload.toBytes();
     }
 
@@ -141,6 +144,11 @@ public class FileStorage {
         return last.length() > 255 ? last.substring(last.length() - 255) : last;
     }
 
+    /** Belongs to an encrypted chunk, so that chunks cannot be exchanged. */
+    public static String context(UUID file, int seq) {
+        return "file|" + file + "|" + seq;
+    }
+
     private static MessageDigest sha256() {
         try {
             return MessageDigest.getInstance("SHA-256");
@@ -184,8 +192,8 @@ public class FileStorage {
         }
 
         private void flushChunk() {
-            jdbc.update("INSERT INTO stored_file_chunks (file_id, seq, content) VALUES (?, ?, ?)", file, seq++,
-                    java.util.Arrays.copyOf(buffer, used));
+            FieldVault.SealedBytes sealed = vault.sealBytes(java.util.Arrays.copyOf(buffer, used), context(file, seq));
+            jdbc.update("INSERT INTO stored_file_chunks (file_id, seq, content, key_version) VALUES (?, ?, ?, ?)", file, seq++, sealed.content(), sealed.keyVersion());
             used = 0;
         }
 
@@ -211,8 +219,8 @@ public class FileStorage {
             while (chunk != null && position == chunk.length) {
                 int next = seq++;
                 chunk = TenantContext.callAs(tenant, "system:files", () -> jdbc.query(
-                        "SELECT content FROM stored_file_chunks WHERE file_id = ? AND seq = ?",
-                        (rs, i) -> rs.getBytes(1), file, next)).stream().findFirst().orElse(null);
+                        "SELECT content, key_version FROM stored_file_chunks WHERE file_id = ? AND seq = ?",
+                        (rs, i) -> vault.openBytes(rs.getBytes(1), rs.getObject(2, Integer.class), context(file, next)), file, next)).stream().findFirst().orElse(null);
                 position = 0;
             }
             return chunk == null;

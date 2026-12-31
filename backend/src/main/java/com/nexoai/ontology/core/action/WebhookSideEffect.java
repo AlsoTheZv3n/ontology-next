@@ -2,6 +2,7 @@ package com.nexoai.ontology.core.action;
 
 import com.nexoai.ontology.core.net.OutboundHttp;
 import com.nexoai.ontology.core.net.OutboundPolicy;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -18,6 +19,7 @@ import java.util.Map;
 class WebhookSideEffect implements SideEffect {
 
     private final OutboundHttp http;
+    private final FieldVault vault;
     private final OutboundPolicy policy;
     private final ObjectMapper mapper;
 
@@ -49,7 +51,8 @@ class WebhookSideEffect implements SideEffect {
         payload.put("objectId", record.objectId());
         payload.put("performedBy", record.performedBy());
         payload.put("timestamp", record.performedAt());
-        payload.put("data", record.afterState());
+        // Whom the object is about stays here
+        payload.put("data", vault.sealer(type.targetTypeId()).anonymous(record.afterState()));
         return payload;
     }
 }

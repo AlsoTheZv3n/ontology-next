@@ -12,7 +12,7 @@ const NAVIGATION: { title: string; items: [string, string, LucideIcon, string | 
   { title: 'Manage', items: [['/actions', 'Approvals', CheckSquare, 'actions:read'], ['/connectors', 'Data sources', Cable, 'connectors:read'], ['/duplicates', 'Duplicates', Copy, 'quality:read'],
     ['/quality', 'Data quality', ClipboardCheck, 'quality:read'], ['/workflows', 'Workflows', Workflow, 'workflows:read'], ['/schema', 'Schema', Database, 'schema:read']] },
   { title: 'Workspace', items: [['/members', 'Members', Users, 'users:manage'], ['/api-keys', 'API keys', KeyRound, 'api-keys:manage'], ['/audit', 'Audit trail', ScrollText, 'audit:read'], 
-    ['/privacy', 'Erase a person', UserX, 'privacy:manage'], ['/operations', 'Operations', Wrench, 'workflows:manage'], ['/settings', 'Settings', Settings, null]] },
+    ['/privacy', 'Privacy', UserX, 'privacy:manage'], ['/operations', 'Operations', Wrench, 'workflows:manage'], ['/settings', 'Settings', Settings, null]] },
 ]
 
 export function Layout({ children }: { children: ReactNode }) {

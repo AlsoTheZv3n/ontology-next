@@ -136,6 +136,17 @@ test('a person is erased only after a look at what that changes', async () => {
   expect(calls.find(c => c.path === '/api/v1/privacy/erasure')!.body).toEqual({ identifiers: ['eva@example.com'], mode: 'EXACT', reason: null })
 })
 
+test('a new encryption key is created on request', async () => {
+  vi.stubGlobal('confirm', () => true)
+  const key = { version: 1, status: 'ACTIVE', createdAt: '2026-12-01T00:00:00Z', sweptAt: '2026-12-01T00:00:00Z' }
+  const calls = platform(c => c.path !== '/api/v1/privacy/keys' ? undefined : { body: c.method === 'POST' ? [{ ...key, version: 2, sweptAt: null }, { ...key, status: 'RETIRING' }] : [key] })
+  open('/privacy')
+  await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+  expect(await screen.findByText('data is being moved')).toBeTruthy()
+  expect(calls.filter(c => c.method === 'POST' && c.path === '/api/v1/privacy/keys')).toHaveLength(1)
+  expect((screen.getByRole('button', { name: 'New key' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
 test('the screener asks the platform and shows where each number comes from', async () => {
   const revenue = { apiName: 'revenue', displayName: 'Revenue', monetary: true, objectType: 'Company' }
   const calls = platform(c => {
@@ -227,7 +238,7 @@ test('every page opens', async () => {
     if (c.path.endsWith('/report')) return { status: 404, body: { detail: 'Report not found', code: 'NOT_FOUND' } }
   })
   for (const [path, title] of [['/actions', 'Approvals'], ['/connectors', 'Data sources'], ['/duplicates', 'Duplicates'], ['/quality', 'Data quality'], ['/workflows', 'Workflows'], ['/schema', 'Schema'], ['/screener', 'Screener'],
-    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Erase a person'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
+    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
     window.history.pushState({}, '', path)
     const view = render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: title }), path).toBeTruthy()

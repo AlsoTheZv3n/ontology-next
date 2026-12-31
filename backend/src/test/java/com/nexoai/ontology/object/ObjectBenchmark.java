@@ -59,6 +59,39 @@ class ObjectBenchmark extends IntegrationTest {
         measure("graph 3 hops", i -> query(tenant, "{ loadObjectGraph(rootObjectId: \"" + any.apply(i) + "\", depth: 3) { nodes { id } } }"));
     }
 
+    /** The same objects with and without encrypted values. The results are in docs/adr/0006-field-encryption.md. */
+    @Test
+    void what_encryption_costs() {
+        TestTenant tenant = newTenant();
+        ownerJdbc.update("UPDATE tenants SET max_objects = 10000000");
+        Workspace w = new Workspace(tenant.api());
+        w.type("Warm", "name:STRING");
+        for (int i = 0; i < 300; i++) w.object("Warm", Map.of("name", "x" + i));
+        for (String sensitivity : List.of("NONE", "IDENTIFYING")) {
+            String type = sensitivity.equals("NONE") ? "Plain" : "Sealed";
+            List<Map<String, Object>> properties = new java.util.ArrayList<>(List.of(Map.of("apiName", "status", "displayName", "s", "dataType", "STRING")));
+            for (String name : List.of("number", "family", "given", "street", "city", "phone")) {
+                properties.add(Map.of("apiName", name, "displayName", name, "dataType", "STRING", "sensitivity", sensitivity));
+            }
+            w.type(type, Map.of("properties", properties));
+            IntFunction<Map<String, Object>> person = i -> Map.of("status", "active", "number", "N-" + i, "family", "Family " + i, "given", "Given " + i, "street", "Street " + i, "city", "City " + i % 50, "phone", "+41 " + i);
+            long start = System.nanoTime();
+            for (int batch = 0; batch < 20; batch++) {
+                int first = batch * 500;
+                tenant.api().post("/api/v1/objects/batch", Map.of("items", java.util.stream.IntStream.range(first, first + 500)
+                        .mapToObj(i -> Map.of("objectType", type, "externalId", type + i, "properties", person.apply(i))).toList())).expect(200);
+            }
+            System.out.printf("BENCH %s: %d objects per second in batches of 500%n", type, 10_000L * 1_000_000_000 / (System.nanoTime() - start));
+            ownerJdbc.execute("ANALYZE ontology_objects");
+            List<String> ids = ownerJdbc.queryForList("SELECT o.id::text FROM ontology_objects o JOIN object_types t ON t.id = o.object_type_id WHERE o.tenant_id = ? AND t.api_name = ? LIMIT 1000", String.class, tenant.id(), type);
+            measure(type + " create", i -> w.object(type, person.apply(100_000 + i)));
+            measure(type + " change", i -> tenant.api().patch("/api/v1/objects/" + ids.get(i % 1000), Map.of("city", "Moved " + i)).expect(200).body());
+            measure(type + " get", i -> tenant.api().get("/api/v1/objects/" + ids.get(i % 1000)).expect(200).body());
+            measure(type + " find", i -> query(tenant, "{ searchObjects(objectType: \"" + type + "\", filter: [{property: \"number\", operator: EQUALS, value: \"N-" + i % 9000 + "\"}]) { items { id properties } } }"));
+            measure(type + " page", i -> query(tenant, "{ searchObjects(objectType: \"" + type + "\", pagination: {limit: 100}) { items { id properties } } }"));
+        }
+    }
+
     private static String query(TestTenant tenant, String query) {
         var response = tenant.api().graphql(query, Map.of());
         if (response.hasGraphQlErrors()) throw new AssertionError(response.body());

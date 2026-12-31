@@ -2,6 +2,7 @@ package com.nexoai.ontology.core.versioning;
 
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -31,12 +32,13 @@ public class ObjectHistoryService {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final FieldVault vault;
 
     public List<Entry> history(UUID objectId, int limit) {
         List<Entry> entries = jdbc.query("SELECT * FROM object_history WHERE object_id = ?"
                 + " ORDER BY valid_from DESC, object_version DESC LIMIT ?", (rs, i) -> new Entry(rs.getObject("id", UUID.class),
                 rs.getString("operation"), rs.getLong("object_version"), rs.getInt("schema_version"),
-                mapper.readTree(rs.getString("properties")), rs.getObject("valid_from", OffsetDateTime.class).toInstant(),
+                vault.read(rs.getString("properties")), rs.getObject("valid_from", OffsetDateTime.class).toInstant(),
                 Optional.ofNullable(rs.getObject("valid_to", OffsetDateTime.class)).map(OffsetDateTime::toInstant).orElse(null),
                 rs.getString("change_source"), rs.getString("changed_by")), objectId, Math.clamp(limit, 1, 200));
         if (entries.isEmpty()) throw OntologyException.notFound("Object", objectId);
@@ -53,7 +55,7 @@ public class ObjectHistoryService {
                  ORDER BY h.valid_from DESC LIMIT 1
                 """, (rs, i) -> OntologyObject.builder().id(objectId)
                 .objectTypeId(rs.getObject("object_type_id", UUID.class)).objectTypeName(rs.getString("api_name"))
-                .properties(mapper.readTree(rs.getString("properties"))).version(rs.getLong("object_version"))
+                .properties(vault.read(rs.getString("properties"))).version(rs.getLong("object_version"))
                 .schemaVersion(rs.getInt("schema_version"))
                 .createdAt(rs.getObject("created_at", OffsetDateTime.class).toInstant())
                 .updatedAt(rs.getObject("valid_from", OffsetDateTime.class).toInstant()).build(),

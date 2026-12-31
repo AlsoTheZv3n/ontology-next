@@ -1,5 +1,6 @@
 package com.nexoai.ontology.core.object;
 
+import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.audit.AuditEventService;
 import com.nexoai.ontology.core.entityresolution.BlockingKeys;
@@ -14,16 +15,22 @@ import com.nexoai.ontology.core.object.ChangeRecorder.Operation;
 import com.nexoai.ontology.core.object.Survivorship.Statement;
 import com.nexoai.ontology.core.observation.ObservationStore;
 import com.nexoai.ontology.core.schema.Lifecycle;
+import com.nexoai.ontology.core.schema.MatchRules;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.TypeDefinition.Property;
 import com.nexoai.ontology.core.schema.Violation;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
+import com.nexoai.ontology.core.vault.ResealJob;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -47,6 +54,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The only way objects are changed. Every change is validated against the object type, gets a new
@@ -62,6 +70,8 @@ public class ObjectWriter {
 
     public static final String EMBED_JOB = "EMBED";
     public static final String RESOLVE_JOB = JobQueue.RESOLVE;
+    /** Parts of what {@link #merge} returns that hold properties. */
+    public static final List<String> MERGED_PROPERTIES = List.of("winnerProperties", "mergedProperties");
 
     /** One record of a source, identified by its id there. */
     public record SourceRecord(String externalId, JsonNode properties) {}
@@ -84,6 +94,8 @@ public class ObjectWriter {
     private final MedicalData medical;
     private final JobQueue jobs;
     private final AuditEventService audit;
+    private final PlatformTransactionManager transactions;
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -171,7 +183,7 @@ public class ObjectWriter {
         jdbc.update("""
                 UPDATE object_sources SET last_seen_at = now(), last_seen_run = ?
                  WHERE object_type_id = ? AND data_source_id = ? AND external_id = ANY(?)
-                """, run, typeId, dataSourceId, externalIds.toArray(String[]::new));
+                """, run, typeId, dataSourceId, vault.externalIds(typeId, externalIds).stored());
     }
 
     /**
@@ -191,8 +203,8 @@ public class ObjectWriter {
     /** Deletes an object because its source did. */
     public boolean deleteFromSource(UUID dataSourceId, UUID typeId, String externalId, ChangeSource source) {
         return withdraw(jdbc.query("""
-                DELETE FROM object_sources WHERE data_source_id = ? AND object_type_id = ? AND external_id = ? RETURNING object_id, properties
-                """, this::gone, dataSourceId, typeId, externalId), dataSourceId, typeId, source) > 0;
+                DELETE FROM object_sources WHERE data_source_id = ? AND object_type_id = ? AND external_id = ANY(?) RETURNING object_id, properties
+                """, this::gone, dataSourceId, typeId, vault.externalIds(typeId, List.of(externalId)).stored()), dataSourceId, typeId, source) > 0;
     }
 
     /** Deletes what a source delivered of a type, at most {@code limit} records. Returns how many. */
@@ -207,7 +219,7 @@ public class ObjectWriter {
     private record Gone(UUID objectId, JsonNode properties) {}
 
     private Gone gone(ResultSet rs, int row) throws SQLException {
-        return new Gone(rs.getObject(1, UUID.class), mapper.readTree(rs.getString(2)));
+        return new Gone(rs.getObject(1, UUID.class), vault.read(rs.getString(2)));
     }
 
     /** An object with another source stays, without the values that only this source had. */
@@ -278,6 +290,7 @@ public class ObjectWriter {
         Map<UUID, OntologyObject> objects = store.byIdsForUpdate(concerned);
         Map<UUID, List<Statement>> statements = survivorship.statements(objects.keySet());
         Statement own = survivorship.own(dataSourceId);
+        FieldVault.Sealer sealer = vault.sealer(type.id());
 
         UUID[] ids = new UUID[records.size()];
         List<Rejection> rejected = new ArrayList<>();
@@ -287,6 +300,7 @@ public class ObjectWriter {
         Set<String> seen = new HashSet<>();
         List<Object[]> newSources = new ArrayList<>(), changedSources = new ArrayList<>();
         List<UUID> seenSources = new ArrayList<>();
+        Map<String, UUID> arrived = new LinkedHashMap<>();       // ids that are new at this source
         Map<UUID, Integer> changedIn = new HashMap<>();
         Map<Integer, ObjectNode> unknown = new LinkedHashMap<>();
 
@@ -330,12 +344,16 @@ public class ObjectWriter {
                 OntologyObject created = newObject(type, result.properties(), now);
                 changeOf.put(i, new Change(Operation.CREATE, null, created));
                 ids[i] = created.getId();
-                newSources.add(new Object[]{created.getId(), type.id(), dataSourceId, record.externalId(),
-                        state.toString(), run});
+                newSources.add(source(sealer, created.getId(), type, dataSourceId, record.externalId(), state, run));
+                arrived.put(record.externalId(), created.getId());
             } else {
                 ids[i] = current.getId();
-                if (row != null) changedSources.add(new Object[]{state.toString(), row.id()});
-                else newSources.add(new Object[]{current.getId(), type.id(), dataSourceId, record.externalId(), state.toString(), run});
+                if (row != null) {
+                    changedSources.add(new Object[]{sealer.seal(state).toString(), row.id()});
+                } else {
+                    newSources.add(source(sealer, current.getId(), type, dataSourceId, record.externalId(), state, run));
+                    arrived.put(record.externalId(), current.getId());
+                }
                 if (!result.properties().equals(current.getProperties())) {
                     // Several records can lead to one object after a merge; they make one change
                     Integer earlier = changedIn.put(current.getId(), i);
@@ -351,13 +369,14 @@ public class ObjectWriter {
         }
 
         rejectDuplicateKeys(type, records, keys, changeOf, ids, rejected, newSources);
+        arrived.values().retainAll(newSources.stream().map(row -> row[0]).collect(Collectors.toSet()));
         changes.addAll(changeOf.values());
         int created = (int) changes.stream().filter(c -> c.operation() == Operation.CREATE).count();
         if (created > 0) limits.checkObjects(created);
         persist(type, changes, source, now);
         jdbc.batchUpdate("""
-                INSERT INTO object_sources (object_id, object_type_id, data_source_id, external_id, properties, last_seen_run)
-                VALUES (?, ?, ?, ?, ?::jsonb, ?)
+                INSERT INTO object_sources (object_id, object_type_id, data_source_id, external_id, external_ref, properties, last_seen_run)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?)
                 """, newSources);
         jdbc.batchUpdate("UPDATE object_sources SET properties = ?::jsonb WHERE id = ?", changedSources);
         jdbc.update("UPDATE object_sources SET last_seen_at = now(), last_seen_run = ? WHERE id = ANY(?)",
@@ -365,7 +384,7 @@ public class ObjectWriter {
         unknown.forEach((index, extra) -> {
             if (ids[index] != null) quarantine(type, ids[index], extra);
         });
-        links.resolvePending(type.id(), dataSourceId, newExternalIds(newSources), source);
+        links.resolvePending(type.id(), dataSourceId, arrived, source);
 
         List<UUID> result = Arrays.asList(ids);
         int written = changes.size();
@@ -404,10 +423,8 @@ public class ObjectWriter {
         return matched;
     }
 
-    private static Map<String, UUID> newExternalIds(List<Object[]> newSources) {
-        Map<String, UUID> ids = new LinkedHashMap<>();
-        newSources.forEach(row -> ids.put((String) row[3], (UUID) row[0]));
-        return ids;
+    private static Object[] source(FieldVault.Sealer sealer, UUID objectId, TypeDefinition type, UUID dataSourceId, String externalId, JsonNode properties, UUID run) {
+        return new Object[]{objectId, type.id(), dataSourceId, sealer.externalId(externalId), sealer.externalRef(externalId), sealer.seal(properties).toString(), run};
     }
 
     /** A primary key can exist once per type. The record that would add it a second time is refused. */
@@ -419,9 +436,9 @@ public class ObjectWriter {
         keys.forEach((index, key) -> {
             UUID holder = holders.putIfAbsent(key, ids[index]);
             if (holder == null || holder.equals(ids[index])) return;
-            String property = type.primaryKey().orElseThrow().name();
+            Property property = type.primaryKey().orElseThrow();
             rejected.add(new Rejection(index, records.get(index).externalId(),
-                    List.of(new Violation(property, "'" + key + "' already belongs to another " + type.name()))));
+                    List.of(new Violation(property.name(), shown(property, key) + "already belongs to another " + type.name()))));
             UUID refused = ids[index];
             newSources.removeIf(row -> row[0].equals(refused));
             changeOf.remove(index);
@@ -431,14 +448,15 @@ public class ObjectWriter {
 
     private Map<String, SourceRow> sourceRows(UUID typeId, UUID dataSourceId, List<SourceRecord> records) {
         Map<String, SourceRow> rows = new HashMap<>();
+        FieldVault.Lookup ids = vault.externalIds(typeId, records.stream().map(SourceRecord::externalId).toList());
         jdbc.query("""
                 SELECT id, object_id, external_id, properties, suppressed FROM object_sources
                  WHERE object_type_id = ? AND data_source_id IS NOT DISTINCT FROM ?::uuid AND external_id = ANY(?)
                 """, rs -> {
-            rows.put(rs.getString("external_id"), new SourceRow(rs.getObject("id", UUID.class),
-                    rs.getObject("object_id", UUID.class), mapper.readTree(rs.getString("properties")),
+            rows.put(ids.original(rs.getString("external_id")), new SourceRow(rs.getObject("id", UUID.class),
+                    rs.getObject("object_id", UUID.class), vault.read(rs.getString("properties")),
                     rs.getBoolean("suppressed")));
-        }, typeId, dataSourceId, records.stream().map(SourceRecord::externalId).toArray(String[]::new));
+        }, typeId, dataSourceId, ids.stored());
         return rows;
     }
 
@@ -462,8 +480,9 @@ public class ObjectWriter {
         ObjectNode combined = survivorship.combine(type, (ObjectNode) winner.getProperties(), statements.getOrDefault(winnerId, List.of()),
                 (ObjectNode) loser.getProperties(), statements.getOrDefault(loserId, List.of()));
         ObjectNode moved = mapper.createObjectNode();
-        moved.set("winnerProperties", winner.getProperties());
-        moved.set("mergedProperties", combined);
+        FieldVault.Sealer sealer = vault.sealer(type.id());
+        moved.set(MERGED_PROPERTIES.get(0), sealer.seal(winner.getProperties()));
+        moved.set(MERGED_PROPERTIES.get(1), sealer.seal(combined));
         moved.set("links", mapper.valueToTree(links.move(loserId, winnerId)));
         moved.set("sources", mapper.valueToTree(jdbc.queryForList(
                 "UPDATE object_sources SET object_id = ? WHERE object_id = ? RETURNING id", UUID.class, winnerId, loserId)));
@@ -504,9 +523,10 @@ public class ObjectWriter {
         List<Change> changes = new ArrayList<>(List.of(new Change(Operation.RESTORE, null, loser)));
         OntologyObject winner = store.getForUpdate(winnerId);
         ObjectNode original = ((ObjectNode) winner.getProperties()).deepCopy();
-        moved.path("mergedProperties").properties().forEach(e -> {
+        JsonNode winnerProperties = vault.open(moved.path(MERGED_PROPERTIES.get(0)));
+        vault.open(moved.path(MERGED_PROPERTIES.get(1))).properties().forEach(e -> {
             if (!e.getValue().equals(original.get(e.getKey()))) return;
-            JsonNode earlier = moved.path("winnerProperties").get(e.getKey());
+            JsonNode earlier = winnerProperties.get(e.getKey());
             if (earlier == null) original.remove(e.getKey());
             else original.set(e.getKey(), earlier);
         });
@@ -522,16 +542,58 @@ public class ObjectWriter {
     /** After the match rules of a type changed. The objects themselves stay as they are. */
     public void refreshBlockingKeys(TypeDefinition type) {
         UUID last = new UUID(0, 0);
+        FieldVault.Sealer sealer = vault.sealer(type.id());
         while (true) {
             Map<UUID, Set<String>> keys = new LinkedHashMap<>();
             jdbc.query("SELECT id, properties FROM ontology_objects WHERE object_type_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id LIMIT 500", rs -> {
-                keys.put(rs.getObject(1, UUID.class), BlockingKeys.of(mapper.readTree(rs.getString(2)), type.matchRules()));
+                keys.put(rs.getObject(1, UUID.class), sealer.blockingKeys(BlockingKeys.of(vault.read(rs.getString(2)), type.matchRules())));
             }, type.id(), last);
             if (keys.isEmpty()) return;
             jdbc.batchUpdate("UPDATE ontology_objects SET blocking_keys = ? WHERE id = ?", keys.entrySet().stream()
                     .map(e -> new Object[]{e.getValue().toArray(String[]::new), e.getKey()}).toList());
             last = List.copyOf(keys.keySet()).getLast();
         }
+    }
+
+    /**
+     * Stores the objects of a type in the form that {@link FieldVault} gives them now. Changes no values, so there is no new version.
+     *
+     * @return how many objects were stored in another form
+     */
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public ResealJob.Resealed reseal(UUID typeId) {
+        MatchRules rules = schema.types().stream().filter(t -> t.id().equals(typeId)).findFirst().map(TypeDefinition::matchRules).orElse(null);
+        String key = jdbc.queryForList("SELECT api_name FROM property_types WHERE object_type_id = ? AND is_primary_key", String.class, typeId).stream().findFirst().orElse(null);
+        FieldVault.Sealer sealer = vault.sealer(typeId);
+        TransactionTemplate batch = new TransactionTemplate(transactions);
+        UUID[] last = {new UUID(0, 0)};
+        String select = "SELECT id, properties FROM ontology_objects WHERE object_type_id = ? AND id > ?";
+        int changed = 0, skipped = 0;
+        while (true) {
+            UUID before = last[0];
+            Set<UUID> seen = new HashSet<>();
+            changed += batch.execute(status -> {
+                List<Object[]> rows = new ArrayList<>();
+                jdbc.query(select + " ORDER BY id LIMIT 200 FOR UPDATE SKIP LOCKED", rs -> {
+                    last[0] = rs.getObject(1, UUID.class);
+                    seen.add(last[0]);
+                    JsonNode stored = mapper.readTree(rs.getString(2));
+                    if (!vault.outdated(sealer, stored)) return;
+                    JsonNode properties = vault.open(stored);
+                    rows.add(new Object[]{sealer.seal(properties).toString(), key == null ? null : sealer.key(key, properties.path(key).asString(null)),
+                            sealer.blockingKeys(BlockingKeys.of(properties, rules)).toArray(String[]::new), last[0]});
+                }, typeId, before);
+                // The embedding of a value that has become identifying has to go as well
+                jdbc.batchUpdate("UPDATE ontology_objects SET properties = ?::jsonb, primary_key = ?, blocking_keys = ?, embedded_at = NULL WHERE id = ?", rows);
+                return rows.size();
+            });
+            boolean end = seen.size() < 200;
+            skipped += (int) jdbc.query(select + " AND (? OR id <= ?) AND id <> ALL(?)", (rs, i) -> vault.outdated(sealer, mapper.readTree(rs.getString(2))),
+                    typeId, before, end, last[0], seen.toArray(UUID[]::new)).stream().filter(outdated -> outdated).count();
+            if (end) break;
+        }
+        if (changed > 0) jobs.enqueueOnce(EMBED_JOB, typeId.toString(), Map.of("objectTypeId", typeId));
+        return new ResealJob.Resealed(changed, skipped);
     }
 
     private void moveBack(String table, JsonNode ids, UUID objectId) {
@@ -550,15 +612,16 @@ public class ObjectWriter {
     /** Writes the new state of the objects. Returns whether any text to embed has changed. */
     private boolean writeRows(TypeDefinition type, List<Change> changes, Instant now) {
         List<Change> created = changes.stream().filter(c -> c.operation() == Operation.CREATE).toList();
+        FieldVault.Sealer sealer = vault.sealer(type.id());
         List<ChangedRow> updated = changes.stream().filter(c -> c.operation() == Operation.UPDATE)
-                .map(c -> new ChangedRow(c.after(), !EmbeddingService.objectText(c.before().getProperties())
-                        .equals(EmbeddingService.objectText(c.after().getProperties())))).toList();
+                .map(c -> new ChangedRow(c.after(), !EmbeddingService.objectText(c.before().getProperties(), sealer::covers)
+                        .equals(EmbeddingService.objectText(c.after().getProperties(), sealer::covers)))).toList();
         jdbc.batchUpdate("""
                 INSERT INTO ontology_objects (properties, primary_key, blocking_keys, schema_version, version,
                                               updated_at, created_at, object_type_id, id)
                 VALUES (?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, created, 500, (ps, c) -> {
-            bind(ps, type, c.after(), now);
+            bind(ps, type, sealer, c.after(), now);
             ps.setObject(7, now.atOffset(ZoneOffset.UTC));
             ps.setObject(8, type.id());
             ps.setObject(9, c.after().getId());
@@ -569,7 +632,7 @@ public class ObjectWriter {
                        embedded_at = CASE WHEN ? THEN NULL ELSE embedded_at END
                  WHERE id = ?
                 """, updated, 500, (ps, row) -> {
-            bind(ps, type, row.object(), now);
+            bind(ps, type, sealer, row.object(), now);
             ps.setBoolean(7, row.textChanged());
             ps.setObject(8, row.object().getId());
         });
@@ -578,12 +641,12 @@ public class ObjectWriter {
 
     private record ChangedRow(OntologyObject object, boolean textChanged) {}
 
-    private static void bind(PreparedStatement ps, TypeDefinition type, OntologyObject object, Instant now)
+    private static void bind(PreparedStatement ps, TypeDefinition type, FieldVault.Sealer sealer, OntologyObject object, Instant now)
             throws SQLException {
         Connection connection = ps.getConnection();
-        ps.setString(1, object.getProperties().toString());
-        ps.setString(2, primaryKey(type, object.getProperties()));
-        ps.setArray(3, connection.createArrayOf("text", BlockingKeys.of(object.getProperties(), type.matchRules()).toArray()));
+        ps.setString(1, sealer.seal(object.getProperties()).toString());
+        ps.setString(2, type.primaryKey().map(p -> sealer.key(p.name(), primaryKey(type, object.getProperties()))).orElse(null));
+        ps.setArray(3, connection.createArrayOf("text", sealer.blockingKeys(BlockingKeys.of(object.getProperties(), type.matchRules())).toArray()));
         ps.setInt(4, object.getSchemaVersion());
         ps.setLong(5, object.getVersion());
         ps.setObject(6, now.atOffset(ZoneOffset.UTC));
@@ -592,7 +655,7 @@ public class ObjectWriter {
     private void quarantine(TypeDefinition type, UUID objectId, ObjectNode unknown) {
         if (unknown.isEmpty()) return;
         jdbc.update("INSERT INTO rejected_records (object_type_id, object_id, record, reasons) VALUES (?, ?, ?::jsonb, ?::jsonb)",
-                type.id(), objectId, unknown.toString(), mapper.writeValueAsString(unknown.propertyNames().stream()
+                type.id(), objectId, vault.sealDocument(unknown).toString(), mapper.writeValueAsString(unknown.propertyNames().stream()
                         .map(name -> new Violation(name, "is not a property of " + type.name())).toList()));
     }
 
@@ -618,7 +681,13 @@ public class ObjectWriter {
     }
 
     private static OntologyException duplicateKey(TypeDefinition type, String key) {
-        return new OntologyException(ErrorCode.CONFLICT, type.name() + " '" + key + "' already exists");
+        String shown = shown(type.primaryKey().orElseThrow(), key);
+        return new OntologyException(ErrorCode.CONFLICT, type.name() + " " + (shown.isEmpty() ? "with this " + type.primaryKey().orElseThrow().name() + " " : shown) + "already exists");
+    }
+
+    /** Messages end up in logs and in lists of rejected records, so they do not name people. */
+    private static String shown(Property property, String value) {
+        return property.sensitivity() == Sensitivity.IDENTIFYING ? "" : "'" + value + "' ";
     }
 
     private static void checkVersion(OntologyObject current, Long expected) {

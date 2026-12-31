@@ -10,12 +10,12 @@ import com.nexoai.ontology.core.object.ObjectQuery.Operator;
 import com.nexoai.ontology.core.object.PropertySql;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -82,7 +82,7 @@ public class Screener {
     private final MetricCatalog metrics;
     private final DataSourceStore sources;
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper;
+    private final FieldVault vault;
     private final Clock clock;
 
     public Result screen(Request r) {
@@ -111,7 +111,7 @@ public class Screener {
             if (column.measure() == Measure.CHANGE) selected.append(", b").append(i).append(".value AS b").append(i).append("_value, b").append(i).append(".ends_at AS b").append(i).append("_ends_at");
         }
         parameters.add(type.id());
-        where.append(" WHERE o.object_type_id = ? AND o.deleted_at IS NULL").append(PropertySql.where(type, r.filters() == null ? List.of() : r.filters(), parameters));
+        where.append(" WHERE o.object_type_id = ? AND o.deleted_at IS NULL").append(PropertySql.where(type, r.filters() == null ? List.of() : r.filters(), parameters, vault));
         for (Condition c : conditions) {
             if (c.value() == null) throw invalid("A condition needs a value");
             where.append(" AND ").append(expression(columns, c.column())).append(switch (c.operator()) {
@@ -139,7 +139,7 @@ public class Screener {
                 if (cell.currency() != null) currencies.add(cell.currency());
                 cells.add(cell);
             }
-            JsonNode properties = mapper.readTree(rs.getString("properties"));
+            JsonNode properties = vault.read(rs.getString("properties"));
             return new Row(rs.getObject("id", UUID.class), ObjectLabel.of(properties, type.name()), properties, cells);
         }, parameters.toArray());
         return new Result(columns, rows, total, currencies);

@@ -1,6 +1,7 @@
 package com.nexoai.ontology.core.action;
 
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -26,6 +27,7 @@ class ActionStore {
             """;
     private static final String RECORDS = "SELECT l.*, a.api_name AS action_type FROM action_log l JOIN action_types a ON a.id = l.action_type_id ";
 
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -54,21 +56,23 @@ class ActionStore {
     }
 
     void insert(ActionRecord record) {
+        FieldVault.Sealer sealer = sealer("SELECT target_object_type_id FROM action_types WHERE id = ?", record.actionTypeId());
         jdbc.update("""
                 INSERT INTO action_log (id, action_type_id, object_id, status, performed_by, params, before_state,
                                         after_state, object_version, session_id, reasoning, error_message)
                 VALUES (?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?)
                 """, record.id(), record.actionTypeId(), record.objectId(), record.status().name(), record.performedBy(),
-                json(record.params()), json(record.beforeState()), json(record.afterState()), record.objectVersion(),
+                json(sealer, record.params()), json(sealer, record.beforeState()), json(sealer, record.afterState()), record.objectVersion(),
                 record.sessionId(), record.reasoning(), record.errorMessage());
     }
 
     void finish(UUID id, ActionRecord.Status status, UUID objectId, JsonNode before, JsonNode after, String error) {
+        FieldVault.Sealer sealer = sealer("SELECT t.target_object_type_id FROM action_log l JOIN action_types t ON t.id = l.action_type_id WHERE l.id = ?", id);
         jdbc.update("""
                 UPDATE action_log SET status = ?, object_id = COALESCE(?, object_id), error_message = ?,
                        before_state = COALESCE(?::jsonb, before_state), after_state = COALESCE(?::jsonb, after_state)
                  WHERE id = ?
-                """, status.name(), objectId, error, json(before), json(after), id);
+                """, status.name(), objectId, error, json(sealer, before), json(sealer, after), id);
     }
 
     /** Settles a pending action. Only one caller can: the second one finds it settled. */
@@ -117,8 +121,7 @@ class ActionStore {
     }
 
     private JsonNode node(ResultSet rs, String column) throws SQLException {
-        String value = rs.getString(column);
-        return value == null ? null : mapper.readTree(value);
+        return vault.read(rs.getString(column));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
@@ -126,7 +129,11 @@ class ActionStore {
         return value == null ? null : value.toInstant();
     }
 
-    private static String json(JsonNode node) {
-        return node == null ? null : node.toString();
+    private FieldVault.Sealer sealer(String typeOf, UUID id) {
+        return vault.sealer(jdbc.queryForObject(typeOf, UUID.class, id));
+    }
+
+    private static String json(FieldVault.Sealer sealer, JsonNode node) {
+        return node == null ? null : sealer.seal(node).toString();
     }
 }

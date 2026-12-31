@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.object;
 import com.nexoai.ontology.core.schema.MatchRules;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.TypeDefinition;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -40,6 +41,7 @@ class Survivorship {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final FieldVault vault;
 
     Map<UUID, List<Statement>> statements(Collection<UUID> objectIds) {
         Map<UUID, List<Statement>> found = new HashMap<>();
@@ -49,7 +51,7 @@ class Survivorship {
                   FROM object_sources s LEFT JOIN data_source_definitions d ON d.id = s.data_source_id
                  WHERE s.object_id = ANY(?) AND NOT s.suppressed ORDER BY s.id
                 """, rs -> {
-            Statement s = new Statement(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4), mapper.readTree(rs.getString(5)));
+            Statement s = new Statement(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4), vault.read(rs.getString(5)));
             found.computeIfAbsent(s.objectId(), k -> new ArrayList<>()).add(s);
         }, (Object) objectIds.toArray(UUID[]::new));
         return found;

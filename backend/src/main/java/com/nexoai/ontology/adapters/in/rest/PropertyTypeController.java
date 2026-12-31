@@ -4,9 +4,11 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import com.nexoai.ontology.adapters.in.rest.dto.CreatePropertyTypeRequest;
 import com.nexoai.ontology.adapters.in.rest.dto.ObjectTypeResponse.PropertyTypeResponse;
 import com.nexoai.ontology.core.domain.PropertyType;
+import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.domain.ports.in.ManagePropertyTypeUseCase;
 import com.nexoai.ontology.core.schema.LifecycleService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -30,6 +32,15 @@ public class PropertyTypeController {
 
         PropertyType created = managePropertyUseCase.addProperty(objectTypeId, request.toCommand());
         return ResponseEntity.status(HttpStatus.CREATED).body(PropertyTypeResponse.from(created));
+    }
+
+    public record SensitivityRequest(@NotNull Sensitivity sensitivity) {}
+
+    /** How carefully the values have to be handled, see docs/privacy.md. Those that exist follow in the background. */
+    @PutMapping("/{propertyId}/sensitivity")
+    @PreAuthorize("hasAuthority('schema:write')")
+    public PropertyTypeResponse setSensitivity(@PathVariable UUID objectTypeId, @PathVariable UUID propertyId, @Valid @RequestBody SensitivityRequest request) {
+        return PropertyTypeResponse.from(managePropertyUseCase.setSensitivity(objectTypeId, propertyId, request.sensitivity()));
     }
 
     @DeleteMapping("/{propertyId}")

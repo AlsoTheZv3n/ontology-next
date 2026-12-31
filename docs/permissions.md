@@ -30,7 +30,7 @@ names and cannot exceed those of its creator. `PermissionMatrixTest` keeps this 
 | `export:run` | | | ✓ | ✓ | export data |
 | `api-keys:manage` | | | ✓ | ✓ | create and revoke API keys |
 | `users:manage` | | | ✓ | ✓ | invite, change and deactivate users |
-| `privacy:manage` | | | | ✓ | erase personal data of a data subject |
+| `privacy:manage` | | | | ✓ | erase personal data of a data subject, manage encryption keys |
 | `tenant:manage` | | | | ✓ | manage owners and the workspace |
 
 Only owners can invite, change, reset or deactivate owners, and the last active owner cannot be

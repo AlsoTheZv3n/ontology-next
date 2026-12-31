@@ -10,6 +10,7 @@ import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.Violation;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -56,6 +57,7 @@ public class DataQualityService implements JobHandler {
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
+    private final FieldVault vault;
     private final SchemaCatalog schema;
     private final JobQueue jobs;
 
@@ -120,7 +122,7 @@ public class DataQualityService implements JobHandler {
         List<Row> page;
         do {
             page = jdbc.query("SELECT id, properties FROM ontology_objects WHERE object_type_id = ? AND deleted_at IS NULL AND id > ? ORDER BY id LIMIT " + PAGE,
-                    (rs, i) -> new Row(rs.getObject(1, UUID.class), (ObjectNode) mapper.readTree(rs.getString(2))), type.id(), after);
+                    (rs, i) -> new Row(rs.getObject(1, UUID.class), (ObjectNode) vault.read(rs.getString(2))), type.id(), after);
             for (Row row : page) {
                 List<Violation> violations = violations(type, rules, row.properties());
                 total++;

@@ -10,14 +10,20 @@ import com.nexoai.ontology.core.object.ObjectsChanged;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,6 +32,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Erases a person from the data of one tenant (GDPR art. 17, Swiss DSG art. 32): objects with their
@@ -55,6 +62,9 @@ public class GdprErasureService {
 
     private record Row(UUID id, UUID typeId, ObjectNode properties) {}
 
+    private static final int PAGE = 500;
+
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final SchemaCatalog schema;
@@ -132,33 +142,83 @@ public class GdprErasureService {
         return List.copyOf(all);
     }
 
-    /** Active and deleted objects. The exact search uses the GIN index on properties. In JDBC, {@code ??} stands for one question mark. */
-    static final String EXACT_SEARCH = "SELECT id, object_type_id, properties FROM ontology_objects WHERE properties @?? ANY(CAST(? AS jsonpath[]))";
+    /** Active and deleted objects with values in clear. The exact search uses the index on properties. */
+    static final String EXACT_SEARCH = "SELECT id, object_type_id, properties FROM ontology_objects WHERE id IN (SELECT system_objects_matching(CAST(? AS jsonpath[])))";
 
     private List<Row> find(List<String> identifiers, Mode mode) {
+        Map<UUID, Row> found = new LinkedHashMap<>();
+        findReadable(identifiers, mode).forEach(row -> found.put(row.id(), row));
+        findEncrypted(identifiers, mode).forEach(row -> found.putIfAbsent(row.id(), row));
+        return List.copyOf(found.values());
+    }
+
+    /** Whole values are found by their hashes. For parts of them, every object of the types that name people has to be opened. */
+    private List<Row> findEncrypted(List<String> identifiers, Mode mode) {
+        record Identifying(UUID typeId, String property) {}
+        List<Identifying> properties = jdbc.query("SELECT object_type_id, api_name FROM property_types WHERE sensitivity = 'IDENTIFYING'",
+                (rs, i) -> new Identifying(rs.getObject(1, UUID.class), rs.getString(2)));
+        if (properties.isEmpty()) return List.of();
+        if (mode == Mode.EXACT) {
+            List<Row> found = new ArrayList<>();
+            properties.stream().collect(Collectors.groupingBy(Identifying::typeId)).forEach((type, some) -> {
+                String[] forms = some.stream().flatMap(p -> identifiers.stream().map(JsonNodeFactory.instance::stringNode).flatMap(i -> vault.containing(type, p.property(), i).stream()))
+                        .map(JsonNode::toString).toArray(String[]::new);
+                found.addAll(jdbc.query("SELECT id, object_type_id, properties FROM ontology_objects WHERE id IN (SELECT system_objects_containing(?, CAST(? AS jsonb[])))", this::row, type, forms));
+            });
+            return found;
+        }
+        Redactor redactor = new Redactor(identifiers, true);
+        List<Row> found = new ArrayList<>();
+        inPages("SELECT id::text AS row_id, id, object_type_id, properties FROM ontology_objects WHERE object_type_id = ANY(?) AND (?::text IS NULL OR id > ?::uuid) ORDER BY id LIMIT " + PAGE,
+                properties.stream().map(Identifying::typeId).distinct().toArray(UUID[]::new), rs -> {
+            Row row = row(rs, 0);
+            if (!redactor.redact(row.properties()).fields().isEmpty()) found.add(row);
+        });
+        return found;
+    }
+
+    private Row row(ResultSet rs, int index) throws SQLException {
+        return new Row(rs.getObject("id", UUID.class), rs.getObject("object_type_id", UUID.class), (ObjectNode) vault.read(rs.getString("properties")));
+    }
+
+    /** @param sql has the parameters: the first argument, and twice the {@code row_id} of the last row */
+    private void inPages(String sql, Object argument, RowCallbackHandler each) {
+        String[] last = {null};
+        int[] seen = {PAGE};
+        while (seen[0] == PAGE) {
+            seen[0] = 0;
+            jdbc.query(sql, rs -> {
+                seen[0]++;
+                last[0] = rs.getString("row_id");
+                each.processRow(rs);
+            }, argument, last[0], last[0]);
+        }
+    }
+
+    private List<Row> findReadable(List<String> identifiers, Mode mode) {
         String[] patterns = mode == Mode.PARTIAL ? likePatterns(identifiers) : identifiers.stream()
                 .map(i -> "$.** ? (@ == " + mapper.writeValueAsString(i) + ")").toArray(String[]::new);
         return jdbc.query(mode == Mode.EXACT ? EXACT_SEARCH
                         : "SELECT id, object_type_id, properties FROM ontology_objects WHERE properties::text ILIKE ANY(?)",
-                (rs, i) -> new Row(rs.getObject("id", UUID.class), rs.getObject("object_type_id", UUID.class),
-                        (ObjectNode) mapper.readTree(rs.getString("properties"))), (Object) patterns);
+                this::row, (Object) patterns);
     }
 
     private AffectedObject eraseObject(Row row, Redactor redactor) {
         TypeDefinition type = schema.type(row.typeId());
         Redactor.Result result = redactor.redact(row.properties());
         ObjectNode remaining = fit(type, result.document(), result.fields(), row.id());
+        FieldVault.Sealer sealer = vault.sealer(row.typeId());
         jdbc.update("""
                 UPDATE ontology_objects SET properties = ?::jsonb, primary_key = ?, blocking_keys = '{}', embedding = NULL,
                        embedded_at = NULL, version = version + 1, updated_at = now() WHERE id = ?
-                """, remaining.toString(), type.primaryKey().map(p -> remaining.path(p.name()).asString(null)).orElse(null), row.id());
+                """, sealer.seal(remaining).toString(), type.primaryKey().map(p -> sealer.key(p.name(), remaining.path(p.name()).asString(null))).orElse(null), row.id());
 
-        redactColumn("object_history", "properties", "object_id = ?", row.id(), redactor, result.fields());
+        redactColumn("object_history", "properties", "object_id = ?", row.id(), redactor, result.fields(), sealer);
         jdbc.update("UPDATE object_history SET object_version = object_version + 1 WHERE object_id = ? AND tx_to IS NULL", row.id());
-        redactColumn("object_sources", "properties", "object_id = ?", row.id(), redactor, result.fields());
+        redactColumn("object_sources", "properties", "object_id = ?", row.id(), redactor, result.fields(), sealer);
         jdbc.update("UPDATE object_sources SET suppressed = TRUE WHERE object_id = ?", row.id());
         for (String column : List.of("before_state", "after_state", "params")) {
-            redactColumn("action_log", column, "object_id = ?", row.id(), redactor, result.fields());
+            redactColumn("action_log", column, "object_id = ?", row.id(), redactor, result.fields(), sealer);
         }
         jdbc.update("UPDATE property_lineage SET old_value = NULL, new_value = NULL WHERE object_id = ? AND property_name = ANY(?)",
                 row.id(), result.fields().toArray(String[]::new));
@@ -182,35 +242,36 @@ public class GdprErasureService {
     }
 
     /** Earlier states can contain the person under fields that today's state no longer has. */
-    private void redactColumn(String table, String column, String condition, UUID argument, Redactor redactor, Set<String> fields) {
+    private void redactColumn(String table, String column, String condition, UUID argument, Redactor redactor, Set<String> fields, FieldVault.Sealer sealer) {
         record Document(UUID id, ObjectNode content) {}
         List<Document> documents = jdbc.query("SELECT id, " + column + " FROM " + table + " WHERE " + condition + " AND "
                 + column + " IS NOT NULL AND jsonb_typeof(" + column + ") = 'object'", (rs, i) ->
-                new Document(rs.getObject(1, UUID.class), (ObjectNode) mapper.readTree(rs.getString(2))), argument);
+                new Document(rs.getObject(1, UUID.class), (ObjectNode) vault.read(rs.getString(2))), argument);
         jdbc.batchUpdate("UPDATE " + table + " SET " + column + " = ?::jsonb WHERE id = ?", documents.stream().map(d -> {
             ObjectNode redacted = redactor.redact(d.content()).document();
             fields.stream().filter(redacted::has).forEach(f -> redacted.put(f, Redactor.ERASED));
-            return new Object[]{redacted.toString(), d.id()};
+            return new Object[]{sealer.seal(redacted).toString(), d.id()};
         }).toList());
     }
 
     /** Free text and records of other kinds that mention an identifier anywhere. */
     private void eraseTexts(List<String> identifiers, Map<String, Integer> records) {
         String[] patterns = likePatterns(identifiers);
-        records.put("agentMessages", jdbc.update("UPDATE agent_messages SET content = '[erased]', tool_calls = '[]'"
-                + " WHERE content ILIKE ANY(?) OR tool_calls::text ILIKE ANY(?)", patterns, patterns));
-        records.put("agentAuditEntries", jdbc.update("UPDATE agent_audit_log SET user_message = '[erased]', agent_response = '[erased]', tool_calls = '[]'"
-                + " WHERE user_message ILIKE ANY(?) OR agent_response ILIKE ANY(?) OR tool_calls::text ILIKE ANY(?)", patterns, patterns, patterns));
+        records.put("agentMessages", eraseEncrypted(identifiers, "agent_messages", "bigint", List.of("content", "tool_calls"),
+                "UPDATE agent_messages SET content = '[erased]', tool_calls = '[]'"));
+        records.put("agentAuditEntries", eraseEncrypted(identifiers, "agent_audit_log", "uuid", List.of("user_message", "agent_response", "tool_calls"),
+                "UPDATE agent_audit_log SET user_message = '[erased]', agent_response = '[erased]', tool_calls = '[]'"));
         records.put("comments", jdbc.update("UPDATE object_comments SET content = '[erased]', mentions = '[]'"
                 + " WHERE content ILIKE ANY(?) OR mentions::text ILIKE ANY(?)", patterns, patterns));
         records.put("notifications", jdbc.update("DELETE FROM notifications WHERE user_email ILIKE ANY(?) OR title ILIKE ANY(?)"
                 + " OR message ILIKE ANY(?) OR metadata::text ILIKE ANY(?)", patterns, patterns, patterns, patterns));
-        records.put("actions", jdbc.update("UPDATE action_log SET params = '{}', before_state = NULL, after_state = NULL, reasoning = NULL,"
-                + " error_message = NULL, decision_comment = NULL WHERE params::text ILIKE ANY(?) OR before_state::text ILIKE ANY(?)"
+        String emptied = "UPDATE action_log SET params = '{}', before_state = NULL, after_state = NULL, reasoning = NULL, error_message = NULL, decision_comment = NULL";
+        records.put("actions", eraseEncrypted(identifiers, "action_log", "uuid", List.of("params", "before_state", "after_state"), emptied)
+                + jdbc.update(emptied + " WHERE params::text ILIKE ANY(?) OR before_state::text ILIKE ANY(?)"
                 + " OR after_state::text ILIKE ANY(?) OR reasoning ILIKE ANY(?) OR error_message ILIKE ANY(?) OR decision_comment ILIKE ANY(?)",
                 patterns, patterns, patterns, patterns, patterns, patterns));
-        records.put("rejectedRecords", jdbc.update("DELETE FROM rejected_records WHERE record::text ILIKE ANY(?)", (Object) patterns));
-        records.put("failedEvents", jdbc.update("DELETE FROM cdc_dead_letter_queue WHERE event_data::text ILIKE ANY(?)", (Object) patterns));
+        records.put("rejectedRecords", eraseEncrypted(identifiers, "rejected_records", "uuid", List.of("record"), "DELETE FROM rejected_records"));
+        records.put("failedEvents", eraseEncrypted(identifiers, "cdc_dead_letter_queue", "uuid", List.of("event_data"), "DELETE FROM cdc_dead_letter_queue"));
         records.put("workflowRuns", jdbc.update("UPDATE workflow_runs SET trigger_data = '{}', step_results = '[]'"
                 + " WHERE trigger_data::text ILIKE ANY(?) OR step_results::text ILIKE ANY(?)", patterns, patterns));
         records.put("savedSearches", jdbc.update("DELETE FROM saved_searches WHERE query::text ILIKE ANY(?)", (Object) patterns));
@@ -226,6 +287,23 @@ public class GdprErasureService {
         records.put("workflowDefinitions", workflows);
         // They show the state before the erasure
         records.put("exportFiles", jdbc.update("DELETE FROM stored_files WHERE purpose = 'EXPORT'"));
+    }
+
+    /** What is encrypted as a whole has to be opened to find out whether it mentions an identifier. */
+    private int eraseEncrypted(List<String> identifiers, String table, String idType, List<String> columns, String statement) {
+        List<String> wanted = identifiers.stream().map(i -> i.toLowerCase(Locale.ROOT)).toList();
+        List<Object[]> found = new ArrayList<>();
+        inPages("SELECT id::text AS row_id, " + String.join(", ", columns) + " FROM " + table + " WHERE ?::boolean AND (?::text IS NULL OR id > ?::" + idType + ") ORDER BY id LIMIT " + PAGE, true, rs -> {
+            for (String column : columns) {
+                String text = vault.openAny(rs.getString(column));
+                if (text != null && wanted.stream().anyMatch(text.toLowerCase(Locale.ROOT)::contains)) {
+                    found.add(new Object[]{rs.getString("row_id")});
+                    return;
+                }
+            }
+        });
+        jdbc.batchUpdate(statement + " WHERE id = ?::" + idType, found);
+        return found.size();
     }
 
     /** Audit events stay, but their details no longer name the person. */
@@ -268,6 +346,8 @@ public class GdprErasureService {
                   JOIN information_schema.columns t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.column_name = 'tenant_id'
                  WHERE c.table_schema = 'public' AND c.data_type = 'character varying'
                    AND (c.column_name LIKE '%\\_by' OR c.column_name IN ('actor', 'author'))
+                   -- Who read data about people has to stay known, and the entries are signed
+                   AND c.table_name <> 'access_log'
                 """, (rs, i) -> new Column(rs.getString(1), rs.getString(2)));
     }
 }

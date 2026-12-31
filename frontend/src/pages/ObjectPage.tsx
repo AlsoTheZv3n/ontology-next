@@ -228,9 +228,12 @@ function Series({ id, metric, latest }: { id: string; metric: Metric; latest: Ob
   )
 }
 
+/** Of a value that names a person, only a hash is kept. */
+const recorded = (value: string | null) => value === null ? '–' : /^hash:[\w-]{22}$/.test(value) ? <span className="italic text-on-surface-dim" title={value}>not kept</span> : value
+
 function History({ changes }: { changes: { data: Lineage[] | undefined; error: unknown; isPending: boolean } }) {
   return <Card padded={false}><Loaded query={changes}>{list => list.length === 0 ? <Empty>No change was recorded.</Empty> : <Table head={['When', 'Property', 'Before', 'After', 'By']}>{list.slice(0, 200).map(c => (
-    <tr key={c.id}><td className="whitespace-nowrap">{showTime(c.changedAt)}</td><td>{c.property}</td><td className="max-w-xs break-words text-on-surface-dim">{c.oldValue ?? '–'}</td><td className="max-w-xs break-words">{c.newValue ?? '–'}</td><td>{author(c)}</td></tr>))}</Table>}</Loaded></Card>
+    <tr key={c.id}><td className="whitespace-nowrap">{showTime(c.changedAt)}</td><td>{c.property}</td><td className="max-w-xs break-words text-on-surface-dim">{recorded(c.oldValue)}</td><td className="max-w-xs break-words">{recorded(c.newValue)}</td><td>{author(c)}</td></tr>))}</Table>}</Loaded></Card>
 }
 
 function Comments({ id }: { id: string }) {

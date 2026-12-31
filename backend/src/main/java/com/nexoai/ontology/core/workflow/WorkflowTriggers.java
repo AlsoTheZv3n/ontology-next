@@ -6,6 +6,7 @@ import com.nexoai.ontology.core.expression.ExpressionException;
 import com.nexoai.ontology.core.object.ChangeListener;
 import com.nexoai.ontology.core.tenant.SystemWork;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import com.nexoai.ontology.core.workflow.WorkflowStore.NewRun;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,7 +19,10 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Starts workflows because of a change or the time. The run is written in the transaction of the change,
@@ -29,6 +33,7 @@ import java.util.List;
 class WorkflowTriggers implements ChangeListener {
 
     private final WorkflowStore store;
+    private final FieldVault vault;
     private final SystemWork systemWork;
     private final PlatformTransactionManager transactions;
     private final Clock clock;
@@ -38,6 +43,7 @@ class WorkflowTriggers implements ChangeListener {
         List<Workflow> workflows = store.activeFor(changes.stream().map(c -> "OBJECT_" + c.operation()).distinct().toList());
         if (workflows.isEmpty()) return;
         List<NewRun> runs = new ArrayList<>();
+        Map<UUID, FieldVault.Sealer> sealers = new HashMap<>();
         for (ObjectChange change : changes) {
             ObjectNode data = null;
             for (Workflow workflow : workflows) {
@@ -46,7 +52,7 @@ class WorkflowTriggers implements ChangeListener {
                         || !change.subject().getObjectTypeName().equals(trigger.objectType())) continue;
                 if (trigger.properties() != null && !trigger.properties().isEmpty() && change.operation() == Operation.UPDATED
                         && change.properties().stream().noneMatch(trigger.properties()::contains)) continue;
-                if (data == null) data = describe(change);
+                if (data == null) data = describe(change, sealers.computeIfAbsent(change.subject().getObjectTypeId(), vault::sealer));
                 add(runs, workflow, data);
             }
         }
@@ -91,14 +97,15 @@ class WorkflowTriggers implements ChangeListener {
         runs.add(new NewRun(workflow, data, depth, error));
     }
 
-    private static ObjectNode describe(ObjectChange change) {
+    /** Workflows send messages and call other systems, so they do not learn whom an object is about. */
+    private static ObjectNode describe(ObjectChange change, FieldVault.Sealer sealer) {
         ObjectNode data = JsonNodeFactory.instance.objectNode();
         OntologyObject subject = change.subject();
         data.put("event", "OBJECT_" + change.operation()).put("id", subject.getId().toString());
         data.putObject("object").put("id", subject.getId().toString()).put("type", subject.getObjectTypeName())
-                .put("version", subject.getVersion()).set("properties", subject.getProperties());
+                .put("version", subject.getVersion()).set("properties", sealer.anonymous(subject.getProperties()));
         if (change.operation() == Operation.UPDATED) {
-            data.set("before", change.before().getProperties());
+            data.set("before", sealer.anonymous(change.before().getProperties()));
             var changed = data.putArray("changed");
             change.properties().forEach(changed::add);
         }

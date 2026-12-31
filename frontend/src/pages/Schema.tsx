@@ -9,6 +9,7 @@ import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Pag
 
 interface Template { id: string; version: number; name: string; description: string; category: string; objectTypes: number; linkTypes: number; metrics: number; installedVersion: number | null }
 const TYPES = ['STRING', 'INTEGER', 'DECIMAL', 'FLOAT', 'BOOLEAN', 'DATE', 'DATETIME', 'ENUM', 'GEO_POINT', 'CODED', 'QUANTITY', 'JSON', 'ARRAY']
+const SENSITIVITIES = [['NONE', 'no protection'], ['IDENTIFYING', 'names a person'], ['CLINICAL', 'about health']] as const
 const CARDINALITIES = ['MANY_TO_MANY', 'ONE_TO_MANY', 'MANY_TO_ONE', 'ONE_TO_ONE']
 const NAME = '[A-Za-z][A-Za-z0-9_]*'
 const words = (s: string) => s.replaceAll('_', ' ').toLowerCase()
@@ -55,14 +56,16 @@ function TypeCard({ type, write }: { type: ObjectType; write: boolean }) {
   const add = useSchemaChange((f: FormData) => api(`/api/v1/ontology/object-types/${type.id}/properties`, { body: property(f) }))
   const remove = useSchemaChange((id: string) => api(`/api/v1/ontology/object-types/${type.id}/properties/${id}`, { method: 'DELETE' }))
   const retire = useSchemaChange(() => api(`/api/v1/ontology/object-types/${type.id}`, { method: 'DELETE' }))
+  const protect = useSchemaChange((p: { id: string; sensitivity: string }) => api(`/api/v1/ontology/object-types/${type.id}/properties/${p.id}/sensitivity`, { method: 'PUT', body: { sensitivity: p.sensitivity } }))
   return (
     <Card title={<>{type.displayName} <span className="font-mono text-xs font-normal text-on-surface-dim">{type.apiName}</span></>} padded={false} actions={write && <Button kind="danger" onClick={() => { if (confirm(`Retire ${type.displayName}? Its objects stay, but no new ones can be added.`)) retire.mutate(undefined) }}>Retire</Button>}>
       {type.description && <p className="px-5 pt-4 text-sm text-on-surface-dim">{type.description}</p>}
       <Table head={['Property', 'Name in the API', 'Type', '', '']}>{type.properties.map(p => (
         <tr key={p.id}><td title={p.description ?? undefined}>{p.displayName}</td><td className="font-mono text-xs">{p.apiName}</td><td>{words(p.dataType)}{p.unit && `, ${p.unit}`}{p.enumValues && p.enumValues.length > 0 && <p className="max-w-xs text-xs text-on-surface-dim">{p.enumValues.join(', ')}</p>}</td>
-          <td className="space-x-1">{p.isPrimaryKey && <Badge tone="info">identifies</Badge>}{p.isRequired && <Badge>required</Badge>}{p.sensitivity !== 'NONE' && <Badge tone="warn">{words(p.sensitivity)}</Badge>}</td>
+          <td className="space-x-1">{p.isPrimaryKey && <Badge tone="info">identifies</Badge>}{p.isRequired && <Badge>required</Badge>}{write ? <Select aria-label={`Protection of ${p.displayName}`} className="w-auto py-1 text-xs" value={p.sensitivity} disabled={protect.isPending} onChange={e => protect.mutate({ id: p.id, sensitivity: e.target.value })}>
+            {SENSITIVITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select> : p.sensitivity !== 'NONE' && <Badge tone="warn">{words(p.sensitivity)}</Badge>}</td>
           <td className="text-right">{write && <Button kind="ghost" onClick={() => { if (confirm(`Remove ${p.displayName}?`)) remove.mutate(p.id) }}>Remove</Button>}</td></tr>))}</Table>
-      <div className="space-y-3 border-t border-outline-variant/20 p-5"><ErrorBox error={add.error ?? remove.error ?? retire.error} />
+      <div className="space-y-3 border-t border-outline-variant/20 p-5"><ErrorBox error={add.error ?? remove.error ?? retire.error ?? protect.error} />
         {write && <form onSubmit={e => { e.preventDefault(); add.mutate(new FormData(e.currentTarget)) }}><PropertyFields /><Button type="submit" className="mt-3" disabled={add.isPending}>Add property</Button></form>}</div>
     </Card>
   )
@@ -105,6 +108,7 @@ function PropertyFields() {
       <Field label="Type"><Select name="dataType" className="w-32" value={type} onChange={e => setType(e.target.value)}>{TYPES.map(t => <option key={t} value={t}>{words(t)}</option>)}</Select></Field>
       {type === 'ENUM' && <Field label="Values, with commas"><Input name="enumValues" required className="w-56" /></Field>}
       {['INTEGER', 'DECIMAL', 'FLOAT'].includes(type) && <Field label="Unit"><Input name="unit" className="w-24" /></Field>}
+      <Field label="Protection"><Select name="sensitivity" className="w-40">{SENSITIVITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
       <label className="flex h-9 items-center gap-1.5 text-sm"><input type="checkbox" name="isRequired" />required</label>
       <label className="flex h-9 items-center gap-1.5 text-sm"><input type="checkbox" name="isPrimaryKey" />identifies the object</label>
     </div>
@@ -113,7 +117,7 @@ function PropertyFields() {
 
 function property(f: FormData) {
   const values = String(f.get('enumValues') ?? '').split(',').map(v => v.trim()).filter(Boolean)
-  return { displayName: f.get('displayName'), apiName: f.get('apiName'), dataType: f.get('dataType'), isRequired: f.get('isRequired') === 'on', isPrimaryKey: f.get('isPrimaryKey') === 'on', isIndexed: false, unit: f.get('unit') || null, enumValues: values.length > 0 ? values : null }
+  return { displayName: f.get('displayName'), apiName: f.get('apiName'), dataType: f.get('dataType'), isRequired: f.get('isRequired') === 'on', isPrimaryKey: f.get('isPrimaryKey') === 'on', isIndexed: false, unit: f.get('unit') || null, enumValues: values.length > 0 ? values : null, sensitivity: f.get('sensitivity') }
 }
 
 function NewType({ onClose }: { onClose: () => void }) {

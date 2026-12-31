@@ -5,6 +5,7 @@ import com.nexoai.ontology.core.jobs.JobHandler;
 import com.nexoai.ontology.core.schema.SchemaBundleService;
 import com.nexoai.ontology.core.transfer.Transfer.Part;
 import com.nexoai.ontology.core.transfer.Transfer.Status;
+import com.nexoai.ontology.core.vault.FieldVault;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -13,6 +14,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import javax.sql.DataSource;
 import java.io.IOException;
@@ -22,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
@@ -44,7 +47,7 @@ class ExportJob implements JobHandler {
         QUERIES.put(Part.OBJECTS, """
                 SELECT jsonb_build_object('id', o.id, 'type', t.api_name, 'properties', o.properties, 'version', o.version,
                        'createdAt', o.created_at, 'updatedAt', o.updated_at,
-                       'sources', (SELECT jsonb_agg(jsonb_build_object('dataSource', d.api_name, 'externalId', s.external_id))
+                       'sources', (SELECT jsonb_agg(jsonb_build_object('dataSource', d.api_name, 'externalId', COALESCE(s.external_ref, s.external_id)))
                                      FROM object_sources s LEFT JOIN data_source_definitions d ON d.id = s.data_source_id WHERE s.object_id = o.id))
                   FROM ontology_objects o JOIN object_types t ON t.id = o.object_type_id WHERE o.deleted_at IS NULL ORDER BY o.created_at, o.id
                 """);
@@ -83,16 +86,18 @@ class ExportJob implements JobHandler {
     private final TransferStore store;
     private final FileStorage files;
     private final SchemaBundleService schema;
+    private final FieldVault vault;
     private final ObjectMapper mapper;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate snapshot;
     private final Duration retention;
 
-    ExportJob(TransferStore store, FileStorage files, SchemaBundleService schema, ObjectMapper mapper, DataSource dataSource,
+    ExportJob(TransferStore store, FileStorage files, SchemaBundleService schema, FieldVault vault, ObjectMapper mapper, DataSource dataSource,
               PlatformTransactionManager transactions, @Value("${nexo.export.retention:7d}") Duration retention) {
         this.store = store;
         this.files = files;
         this.schema = schema;
+        this.vault = vault;
         this.mapper = mapper;
         this.jdbc = new JdbcTemplate(dataSource);
         this.jdbc.setFetchSize(500);   // inside a transaction, the driver then reads in portions
@@ -128,6 +133,17 @@ class ExportJob implements JobHandler {
         store.finish(UUID.fromString(payload.path("transferId").asString()), Status.FAILED, null, error);
     }
 
+    /** Only rows with an encrypted value are parsed; the others stay as the database wrote them. */
+    private String readable(String row) {
+        if (!vault.mayHoldSealed(row)) return row;
+        ObjectNode document = (ObjectNode) mapper.readTree(row);
+        for (String field : List.of("properties", "params")) {
+            if (document.path(field).isObject()) document.set(field, vault.open(document.get(field)));
+        }
+        for (JsonNode source : document.path("sources")) ((ObjectNode) source).put("externalId", vault.openText(source.path("externalId").asString(null)));
+        return document.toString();
+    }
+
     private void write(Transfer transfer, OutputStream out) throws IOException {
         Map<String, Integer> progress = new LinkedHashMap<>();
         ZipOutputStream zip = new ZipOutputStream(out, StandardCharsets.UTF_8);
@@ -144,7 +160,7 @@ class ExportJob implements JobHandler {
             int[] count = {0};
             jdbc.query(QUERIES.get(part), rs -> {
                 try {
-                    zip.write(rs.getString(1).getBytes(StandardCharsets.UTF_8));
+                    zip.write(readable(rs.getString(1)).getBytes(StandardCharsets.UTF_8));
                     zip.write('\n');
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);

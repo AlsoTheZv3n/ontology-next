@@ -1,6 +1,7 @@
 package com.nexoai.ontology.core.object;
 
 import com.nexoai.ontology.core.domain.object.OntologyObject;
+import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.object.ObjectQuery.Filter;
@@ -8,6 +9,7 @@ import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.TypeDefinition.Property;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -63,6 +65,7 @@ public class ObjectQueryService {
 
     private final SchemaCatalog schema;
     private final ObjectStore store;
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -70,9 +73,10 @@ public class ObjectQueryService {
         TypeDefinition type = schema.type(query.objectType());
         int limit = Math.clamp(query.limit(), 1, MAX_PAGE);
         List<Object> parameters = new ArrayList<>(List.of(type.id()));
-        String where = PropertySql.where(type, query.filters(), parameters);
+        String where = PropertySql.where(type, query.filters(), parameters, vault);
 
         Property property = query.sort() == null ? null : type.requireProperty(query.sort().property());
+        if (property != null) requireReadable(property);
         if (property != null && !property.dataType().isOrdered()) {
             throw new OntologyException(ErrorCode.VALIDATION_FAILED, property.name() + " cannot be sorted");
         }
@@ -94,7 +98,7 @@ public class ObjectQueryService {
     public long count(String objectType, List<Filter> filters) {
         TypeDefinition type = schema.type(objectType);
         List<Object> parameters = new ArrayList<>(List.of(type.id()));
-        String where = PropertySql.where(type, filters == null ? List.of() : filters, parameters);
+        String where = PropertySql.where(type, filters == null ? List.of() : filters, parameters, vault);
         return jdbc.queryForObject("SELECT count(*) FROM ontology_objects o WHERE o.object_type_id = ? AND o.deleted_at IS NULL"
                 + where, Long.class, parameters.toArray());
     }
@@ -135,19 +139,28 @@ public class ObjectQueryService {
         String aggregate = "count(*)::numeric";
         if (operation != Aggregation.COUNT) {
             Property property = type.requireProperty(propertyName);
+            requireReadable(property);
             if (!property.dataType().isNumeric()) {
                 throw new OntologyException(ErrorCode.VALIDATION_FAILED, operation + " needs a numeric property");
             }
             aggregate = operation.name() + "(" + PropertySql.value(property) + ")";
         }
+        if (groupBy != null) requireReadable(type.requireProperty(groupBy));
         String group = groupBy == null ? "NULL::jsonb" : PropertySql.json(type.requireProperty(groupBy));
         List<Object> parameters = new ArrayList<>(List.of(type.id()));
-        String where = PropertySql.where(type, filters == null ? List.of() : filters, parameters);
+        String where = PropertySql.where(type, filters == null ? List.of() : filters, parameters, vault);
         return jdbc.query("SELECT " + group + " AS grp, " + aggregate + " AS value, count(*) AS n FROM ontology_objects o"
                 + " WHERE o.object_type_id = ? AND o.deleted_at IS NULL" + where
                 + (groupBy == null ? "" : " GROUP BY 1") + " ORDER BY n DESC, grp LIMIT " + MAX_GROUPS,
                 (rs, i) -> new Group(rs.getString("grp") == null ? null : mapper.readTree(rs.getString("grp")),
                         rs.getBigDecimal("value"), rs.getLong("n")), parameters.toArray());
+    }
+
+    /** The database cannot sort, group or add up what it cannot read. */
+    private static void requireReadable(Property property) {
+        if (property.sensitivity() == Sensitivity.IDENTIFYING) {
+            throw new OntologyException(ErrorCode.VALIDATION_FAILED, property.name() + " is encrypted. It cannot be used for sorting, grouping or calculating");
+        }
     }
 
     /** Directly linked objects for many start objects at once, at most {@code limit} for each. */

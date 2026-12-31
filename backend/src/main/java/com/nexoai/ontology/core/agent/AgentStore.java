@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.agent;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.llm.LlmMessage;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -19,7 +20,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 
-/** Sessions, their messages and the audit log of the agent. */
+/** Sessions, their messages and the audit log of the agent. What was said is encrypted, because it can name people. */
 @Repository
 @RequiredArgsConstructor
 public class AgentStore {
@@ -29,6 +30,7 @@ public class AgentStore {
     public record AuditEntry(UUID sessionId, String performedBy, String userMessage, String agentResponse, JsonNode toolCalls,
                              String model, Integer inputTokens, Integer outputTokens, BigDecimal cost, Instant performedAt) {}
 
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -50,8 +52,8 @@ public class AgentStore {
         List<LlmMessage> messages = new ArrayList<>(jdbc.query("""
                 SELECT role, content, tool_calls, tool_call_id, tool_name FROM agent_messages
                  WHERE session_id = ? ORDER BY id DESC LIMIT ?
-                """, (rs, i) -> new LlmMessage(LlmMessage.Role.valueOf(rs.getString("role")), rs.getString("content"),
-                mapper.readValue(rs.getString("tool_calls"), new TypeReference<>() {}), rs.getString("tool_call_id"),
+                """, (rs, i) -> new LlmMessage(LlmMessage.Role.valueOf(rs.getString("role")), vault.openText(rs.getString("content")),
+                mapper.treeToValue(vault.openDocument(rs.getString("tool_calls")), new TypeReference<>() {}), rs.getString("tool_call_id"),
                 rs.getString("tool_name")), sessionId, limit));
         Collections.reverse(messages);
         while (!messages.isEmpty() && messages.getFirst().role() != LlmMessage.Role.USER) messages.removeFirst();
@@ -65,21 +67,21 @@ public class AgentStore {
         jdbc.batchUpdate("""
                 INSERT INTO agent_messages (session_id, role, content, tool_calls, tool_call_id, tool_name)
                 VALUES (?, ?, ?, ?::jsonb, ?, ?)
-                """, messages.stream().map(m -> new Object[]{sessionId, m.role().name(), m.content(),
-                mapper.writeValueAsString(m.toolCalls()), m.toolCallId(), m.toolName()}).toList());
+                """, messages.stream().map(m -> new Object[]{sessionId, m.role().name(), vault.sealText(m.content()),
+                vault.sealDocument(mapper.valueToTree(m.toolCalls())).toString(), m.toolCallId(), m.toolName()}).toList());
         jdbc.update("UPDATE agent_sessions SET last_active_at = now() WHERE id = ?", sessionId);
         jdbc.update("""
                 INSERT INTO agent_audit_log (session_id, performed_by, user_message, agent_response, tool_calls, model,
                                              input_tokens, output_tokens, cost) VALUES (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)
-                """, sessionId, TenantContext.getCurrentUser(), question, answer, mapper.writeValueAsString(toolCalls),
+                """, sessionId, TenantContext.getCurrentUser(), vault.sealText(question), vault.sealText(answer), vault.sealDocument(mapper.valueToTree(toolCalls)).toString(),
                 model, inputTokens, outputTokens, cost);
         jdbc.update("INSERT INTO usage_events (event_type, resource_id) VALUES ('AGENT_CALL', ?)", sessionId);
     }
 
     List<AuditEntry> audit(int limit) {
         return jdbc.query("SELECT * FROM agent_audit_log ORDER BY performed_at DESC LIMIT ?", (rs, i) -> new AuditEntry(
-                rs.getObject("session_id", UUID.class), rs.getString("performed_by"), rs.getString("user_message"),
-                rs.getString("agent_response"), mapper.readTree(rs.getString("tool_calls")), rs.getString("model"),
+                rs.getObject("session_id", UUID.class), rs.getString("performed_by"), vault.openText(rs.getString("user_message")),
+                vault.openText(rs.getString("agent_response")), vault.openDocument(rs.getString("tool_calls")), rs.getString("model"),
                 rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class), rs.getBigDecimal("cost"),
                 rs.getObject("performed_at", OffsetDateTime.class).toInstant()), limit);
     }

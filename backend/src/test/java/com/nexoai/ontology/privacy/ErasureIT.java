@@ -11,6 +11,7 @@ import com.nexoai.ontology.support.IntegrationTest;
 import com.nexoai.ontology.support.Workspace;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 import java.util.ArrayList;
@@ -28,6 +29,8 @@ class ErasureIT extends IntegrationTest {
     ObjectWriter writer;
     @Autowired
     SchemaCatalog schema;
+    @Autowired
+    TransactionTemplate transaction;
 
     private static Map<String, Object> ann() {
         return Map.of("name", "Ann Muster", "email", ANN, "phone", "+41 79 123 45 67", "segment", "gold",
@@ -142,21 +145,25 @@ class ErasureIT extends IntegrationTest {
         assertThat(w.search("Customer", "").path("totalCount").asInt()).isEqualTo(1);
     }
 
+    /** As the application, with row level security: a condition on the table itself would read every row. */
     @Test
-    void the_exact_search_uses_the_index() {
-        String plan = String.join("\n", ownerJdbc.execute((java.sql.Connection c) -> {
-            c.setAutoCommit(false);
-            try (var s = c.createStatement()) {
-                s.execute("SET LOCAL enable_seqscan = off");
-                List<String> lines = new ArrayList<>();
-                var rs = s.executeQuery("EXPLAIN SELECT id FROM ontology_objects WHERE properties @? ANY(CAST(ARRAY['$.** ? (@ == \"ann@example.ch\")'] AS jsonpath[]))");
-                while (rs.next()) lines.add(rs.getString(1));
-                return lines;
-            } finally {
-                c.rollback();
-                c.setAutoCommit(true);
-            }
-        }));
-        assertThat(plan).contains("Bitmap Index Scan on idx_ontology_objects_properties");
+    void searches_use_the_indexes() {
+        TestTenant tenant = newTenant();
+        String type = customers(tenant).type("Other", "a:STRING");
+        // Enough objects for an index to be worth it
+        ownerJdbc.update("""
+                INSERT INTO ontology_objects (tenant_id, object_type_id, properties, blocking_keys)
+                SELECT ?, ?::uuid, jsonb_build_object('a', i::text), ARRAY['name:' || i] FROM generate_series(1, 20000) i""", tenant.id(), type);
+        ownerJdbc.execute("ANALYZE ontology_objects");
+        Map<String, String> searches = Map.of("idx_ontology_objects_properties", "SELECT system_objects_matching(CAST(ARRAY['$.** ? (@ == \"ann@example.ch\")'] AS jsonpath[]))",
+                "idx_ontology_objects_properties_gin", "SELECT system_objects_containing('" + type + "', ARRAY['{\"a\": \"1\"}'::jsonb])",
+                "idx_ontology_objects_blocking", "SELECT system_objects_sharing_key('" + type + "', ARRAY['name:77'], '" + type + "', 10)");
+        searches.forEach((index, sql) -> TenantContext.runAs(tenant.id(), "test", () -> transaction.executeWithoutResult(status -> {
+            String scans = "SELECT COALESCE(sum(pg_stat_get_xact_numscans(indexrelid)), 0) FROM pg_index WHERE indexrelid IN ('idx_ontology_objects_properties'::regclass, '" + index + "'::regclass)";
+            long before = appJdbc.queryForObject(scans, Long.class);
+            appJdbc.query(sql, rs -> { });
+            assertThat(appJdbc.queryForObject(scans, Long.class)).as(index).isGreaterThan(before);
+        })));
+        ownerJdbc.update("DELETE FROM ontology_objects WHERE tenant_id = ?", tenant.id());
     }
 }

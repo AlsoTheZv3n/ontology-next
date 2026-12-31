@@ -6,6 +6,7 @@ import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.json.StorableJson;
 import com.nexoai.ontology.core.observation.ObservationStore;
 import com.nexoai.ontology.core.schema.Violation;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -32,6 +33,7 @@ public class DataSourceStore implements SecretHolder {
 
     public record RejectedRecord(UUID id, UUID runId, String externalId, JsonNode record, List<Violation> reasons, Instant createdAt) {}
 
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
     private final SecretFields secretFields;
@@ -210,9 +212,13 @@ public class DataSourceStore implements SecretHolder {
     void reject(DataSource source, UUID run, SourceRow row, List<Violation> reasons) {
         jdbc.update("""
                 INSERT INTO rejected_records (object_type_id, data_source_id, run_id, external_id, record, reasons)
-                VALUES (?, ?, ?, left(?, 500), ?::jsonb, ?::jsonb)
-                """, source.objectTypeId(), source.id(), run, StorableJson.clean(row.externalId()),
-                StorableJson.clean(row.fields()).toString(), mapper.writeValueAsString(reasons));
+                VALUES (?, ?, ?, ?, ?::jsonb, ?::jsonb)
+                """, source.objectTypeId(), source.id(), run, vault.sealText(limit(StorableJson.clean(row.externalId()))),
+                vault.sealDocument(StorableJson.clean(row.fields())).toString(), mapper.writeValueAsString(reasons));
+    }
+
+    private static String limit(String text) {
+        return text == null || text.length() <= 500 ? text : text.substring(0, 500);
     }
 
     /** After a full load only its own rejections are of interest. */
@@ -222,8 +228,8 @@ public class DataSourceStore implements SecretHolder {
 
     public List<RejectedRecord> rejected(UUID sourceId, int limit) {
         return jdbc.query("SELECT * FROM rejected_records WHERE data_source_id = ? ORDER BY created_at DESC, id LIMIT ?", (rs, i) ->
-                new RejectedRecord(rs.getObject("id", UUID.class), rs.getObject("run_id", UUID.class), rs.getString("external_id"),
-                        mapper.readTree(rs.getString("record")), mapper.readValue(rs.getString("reasons"), new TypeReference<>() {}),
+                new RejectedRecord(rs.getObject("id", UUID.class), rs.getObject("run_id", UUID.class), vault.openText(rs.getString("external_id")),
+                        vault.openDocument(rs.getString("record")), mapper.readValue(rs.getString("reasons"), new TypeReference<>() {}),
                         instant(rs, "created_at")), sourceId, Math.clamp(limit, 1, 500));
     }
 

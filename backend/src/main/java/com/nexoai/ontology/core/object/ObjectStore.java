@@ -3,11 +3,11 @@ package com.nexoai.ontology.core.object;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.schema.LinkDefinition;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.util.Collection;
@@ -42,7 +42,7 @@ public class ObjectStore {
             """;
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper;
+    private final FieldVault vault;
 
     public OntologyObject get(UUID id) {
         return find(id).orElseThrow(() -> OntologyException.notFound("Object", id));
@@ -79,19 +79,20 @@ public class ObjectStore {
     public Optional<OntologyObject> byExternalId(UUID typeId, UUID dataSourceId, String externalId) {
         return jdbc.query(SELECT + FROM + """
                 JOIN object_sources s ON s.object_id = o.id
-                 WHERE o.deleted_at IS NULL AND s.object_type_id = ? AND s.external_id = ?
+                 WHERE o.deleted_at IS NULL AND s.object_type_id = ? AND s.external_id = ANY(?)
                    AND s.data_source_id IS NOT DISTINCT FROM ?::uuid
-                """, row(), typeId, externalId, dataSourceId).stream().findFirst();
+                """, row(), typeId, vault.externalIds(typeId, List.of(externalId)).stored(), dataSourceId).stream().findFirst();
     }
 
     /** Ids of active objects of a type by the value of their primary-key property. */
     Map<String, UUID> byPrimaryKeys(UUID typeId, Collection<String> keys) {
         Map<String, UUID> found = new LinkedHashMap<>();
         if (keys.isEmpty()) return found;
+        FieldVault.Lookup lookup = vault.primaryKeys(typeId, keys);
         jdbc.query("""
                 SELECT primary_key, id FROM ontology_objects
                  WHERE object_type_id = ? AND deleted_at IS NULL AND primary_key = ANY(?)
-                """, rs -> { found.put(rs.getString(1), rs.getObject(2, UUID.class)); }, typeId, keys.toArray(String[]::new));
+                """, rs -> { found.put(lookup.original(rs.getString(1)), rs.getObject(2, UUID.class)); }, typeId, lookup.stored());
         return found;
     }
 
@@ -99,9 +100,8 @@ public class ObjectStore {
     public List<OntologyObject> candidates(UUID typeId, UUID except, Collection<String> blockingKeys, int limit) {
         if (blockingKeys.isEmpty()) return List.of();
         return jdbc.query(SELECT + FROM + """
-                WHERE o.deleted_at IS NULL AND o.object_type_id = ? AND o.id <> ? AND o.blocking_keys && ?::text[]
-                LIMIT ?
-                """, row(), typeId, except, blockingKeys.toArray(String[]::new), limit);
+                WHERE o.deleted_at IS NULL AND o.id IN (SELECT system_objects_sharing_key(?, ?::text[], ?, ?))
+                """, row(), typeId, vault.blockingKeys(typeId, blockingKeys).stored(), except, limit);
     }
 
     /** Active objects of the same type that lead, over links of this type, to the same object as the given one. */
@@ -117,7 +117,7 @@ public class ObjectStore {
                 .id(rs.getObject("id", UUID.class))
                 .objectTypeId(rs.getObject("object_type_id", UUID.class))
                 .objectTypeName(rs.getString("type_name"))
-                .properties(mapper.readTree(rs.getString("properties")))
+                .properties(vault.read(rs.getString("properties")))
                 .version(rs.getLong("version"))
                 .schemaVersion(rs.getInt("schema_version"))
                 .createdAt(rs.getObject("created_at", OffsetDateTime.class).toInstant())
