@@ -25,7 +25,7 @@ A small language of our own (`core/expression`), used wherever a formula is allo
 ## Consequences
 
 Formulas are stored as text and evaluated in the application, not in the database. A list cannot be filtered by a
-formula; computed properties therefore store their result (#59).
+formula; computed properties therefore store their result ([ADR 0008](0008-functions.md)).
 
 ## Alternatives
 

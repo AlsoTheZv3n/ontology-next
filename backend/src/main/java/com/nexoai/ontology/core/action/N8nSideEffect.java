@@ -2,6 +2,7 @@ package com.nexoai.ontology.core.action;
 
 import com.nexoai.ontology.core.net.OutboundHttp;
 import com.nexoai.ontology.core.net.OutboundPolicy;
+import com.nexoai.ontology.core.vault.FieldVault;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -16,8 +17,8 @@ class N8nSideEffect extends WebhookSideEffect {
     @Value("${nexo.n8n.callback-base-url}")
     private String callbackBaseUrl;
 
-    N8nSideEffect(OutboundHttp http, OutboundPolicy policy, ObjectMapper mapper) {
-        super(http, policy, mapper);
+    N8nSideEffect(OutboundHttp http, FieldVault vault, OutboundPolicy policy, ObjectMapper mapper) {
+        super(http, vault, policy, mapper);
     }
 
     @Override

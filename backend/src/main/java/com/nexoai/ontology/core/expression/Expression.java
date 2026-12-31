@@ -2,12 +2,15 @@ package com.nexoai.ontology.core.expression;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BinaryOperator;
 
 /**
@@ -20,6 +23,8 @@ import java.util.function.BinaryOperator;
  */
 public final class Expression {
 
+    /** Stands for a formula that does not name the field it reads, in {@link #fields}. */
+    public static final String WHOLE_DOCUMENT = "$";
     static final int MAX_LENGTH = 4_000;
     static final int MAX_STEPS = 10_000;
     static final int MAX_TEXT = 100_000;
@@ -29,15 +34,25 @@ public final class Expression {
     /** State of one evaluation. */
     static final class Run {
         final JsonNode root;
-        private int steps;
+        /** Shared with the formulas of functions that are called. */
+        private final int[] steps;
 
         Run(JsonNode root) {
+            this(root, new int[1]);
+        }
+
+        private Run(JsonNode root, int[] steps) {
             this.root = root;
+            this.steps = steps;
+        }
+
+        Run with(JsonNode document) {
+            return new Run(document, steps);
         }
 
         void step(int cost) {
-            steps += cost;
-            if (steps > MAX_STEPS) throw new ExpressionException("The formula takes too many steps");
+            steps[0] += cost;
+            if (steps[0] > MAX_STEPS) throw new ExpressionException("The formula takes too many steps");
         }
     }
 
@@ -45,19 +60,44 @@ public final class Expression {
         JsonNode eval(Run run);
     }
 
+    /** A function that a workspace defined: a formula over its parameters. It can call built-in functions only, so it cannot call itself. */
+    public record Custom(String name, List<String> parameters, Expression body) {}
+
     private final String text;
     private final Node node;
+    private final Set<String> fields, functions;
 
-    private Expression(String text, Node node) {
+    private Expression(String text, Parser parser) {
         this.text = text;
-        this.node = node;
+        this.node = parser.parse();
+        this.fields = parser.fields();
+        this.functions = parser.functions();
     }
 
     /** @throws ExpressionException with a message that names the position of the mistake */
     public static Expression parse(String text) {
+        return parse(text, Map.of());
+    }
+
+    /** @param custom functions of the workspace by their name, which the formula can call besides the built-in ones */
+    public static Expression parse(String text, Map<String, Custom> custom) {
         if (text == null || text.isBlank()) throw new ExpressionException("The formula is empty");
         if (text.length() > MAX_LENGTH) throw new ExpressionException("The formula is longer than " + MAX_LENGTH + " characters");
-        return new Expression(text, new Parser(text).parse());
+        return new Expression(text, new Parser(text, custom));
+    }
+
+    /** Names of the fields of the document that the formula reads. */
+    public Set<String> fields() {
+        return fields;
+    }
+
+    /** Names of the functions that the formula calls. */
+    public Set<String> functions() {
+        return functions;
+    }
+
+    public static boolean isBuiltIn(String function) {
+        return Functions.ALL.containsKey(function);
     }
 
     /** The value; JSON null if a field on the way does not exist. */
@@ -230,6 +270,20 @@ public final class Expression {
         public JsonNode eval(Run run) {
             run.step(1);
             return truth(condition.eval(run)) ? yes.eval(run) : no.eval(run);
+        }
+    }
+
+    record CustomCall(Custom custom, List<Node> arguments) implements Node {
+        @Override
+        public JsonNode eval(Run run) {
+            run.step(5);
+            ObjectNode document = JSON.objectNode();
+            for (int i = 0; i < arguments.size(); i++) document.set(custom.parameters().get(i), arguments.get(i).eval(run));
+            try {
+                return custom.body().node.eval(run.with(document));
+            } catch (ExpressionException e) {
+                throw new ExpressionException(custom.name() + "(): " + e.getMessage());
+            }
         }
     }
 

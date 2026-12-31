@@ -108,5 +108,5 @@ jobs:
         run: pytest
       - name: Ingestion
         run: pytest ingest/tests
-      - name: Checks of the agent evaluation
-        run: pytest eval/finance/test_checks.py
+      - name: Checks of the evaluations
+        run: pytest eval/finance/test_checks.py eval/extraction/test_scoring.py

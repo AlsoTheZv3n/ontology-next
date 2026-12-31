@@ -1,12 +1,14 @@
 package com.nexoai.ontology.core.object;
 
 import com.nexoai.ontology.core.domain.PropertyDataType;
+import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.object.ObjectQuery.Filter;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.schema.TypeDefinition.Property;
+import com.nexoai.ontology.core.vault.FieldVault;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
@@ -29,12 +31,42 @@ public final class PropertySql {
         return "(o.properties->'" + p.name().replace("'", "''") + "')";
     }
 
-    public static String where(TypeDefinition type, List<Filter> filters, List<Object> parameters) {
+    public static String where(TypeDefinition type, List<Filter> filters, List<Object> parameters, FieldVault vault) {
         StringBuilder sql = new StringBuilder();
         for (Filter filter : filters) {
-            sql.append(" AND ").append(condition(type.requireProperty(filter.property()), filter, parameters));
+            Property property = type.requireProperty(filter.property());
+            sql.append(" AND ").append(property.sensitivity() == Sensitivity.IDENTIFYING ? encrypted(type, property, filter, parameters, vault) : condition(property, filter, parameters));
         }
         return sql.toString();
+    }
+
+    /** Whether a property has a value, as SQL without parameters. For rules that owners define. */
+    public static String literal(Property p, JsonNode value) {
+        JsonNode stored = stored(p, value);
+        ObjectNode wanted = JsonNodeFactory.instance.objectNode();
+        wanted.set(p.name(), stored);
+        return "o.properties @> '" + wanted.toString().replace("'", "''") + "'::jsonb";
+    }
+
+    /** An encrypted value can be found, but neither compared by size nor searched in. */
+    private static String encrypted(TypeDefinition type, Property p, Filter filter, List<Object> parameters, FieldVault vault) {
+        JsonNode value = filter.value();
+        return switch (filter.operator()) {
+            case IS_NULL -> condition(p, filter, parameters);
+            case EQUALS -> found(type, p, List.of(stored(p, value)), parameters, vault);
+            case NOT_EQUALS -> "NOT " + found(type, p, List.of(stored(p, value)), parameters, vault);
+            case IN -> {
+                if (value == null || !value.isArray() || value.size() > 1000) throw invalid("IN needs a list of up to 1000 values");
+                yield value.isEmpty() ? "FALSE" : found(type, p, value.valueStream().map(v -> stored(p, v)).toList(), parameters, vault);
+            }
+            default -> throw invalid(p.name() + " is encrypted. It can only be compared with EQUALS, NOT_EQUALS, IN and IS_NULL");
+        };
+    }
+
+    private static String found(TypeDefinition type, Property p, List<JsonNode> values, List<Object> parameters, FieldVault vault) {
+        parameters.add(type.id());
+        parameters.add(values.stream().flatMap(v -> vault.containing(type.id(), p.name(), v).stream()).map(JsonNode::toString).toArray(String[]::new));
+        return "o.id IN (SELECT system_objects_containing(?, CAST(? AS jsonb[])))";
     }
 
     private static String condition(Property p, Filter filter, List<Object> parameters) {

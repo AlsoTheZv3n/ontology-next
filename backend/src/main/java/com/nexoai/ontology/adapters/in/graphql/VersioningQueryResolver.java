@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.versioning.ObjectHistoryService;
 import com.nexoai.ontology.core.versioning.SchemaVersioningService;
@@ -18,7 +19,7 @@ import java.util.UUID;
 public class VersioningQueryResolver {
 
     private final SchemaVersioningService versions;
-    private final ObjectHistoryService history;
+    private final ObjectReader reader;
     private final SchemaCatalog schema;
 
     @QueryMapping
@@ -30,18 +31,18 @@ public class VersioningQueryResolver {
     @QueryMapping
     @PreAuthorize("hasAuthority('objects:read')")
     public List<ObjectHistoryService.Entry> getObjectHistory(@Argument UUID objectId, @Argument Integer limit) {
-        return history.history(objectId, limit);
+        return reader.history(objectId, limit);
     }
 
     @QueryMapping
     @PreAuthorize("hasAuthority('objects:read')")
     public ObjectView getObjectAsOf(@Argument UUID objectId, @Argument Instant asOf) {
-        return history.asOf(objectId, asOf).map(ObjectView::of).orElse(null);
+        return reader.asOf(objectId, asOf).map(ObjectView::of).orElse(null);
     }
 
     @QueryMapping
     @PreAuthorize("hasAuthority('objects:read')")
     public ObjectHistoryService.Difference diffObject(@Argument UUID objectId, @Argument Instant from, @Argument Instant to) {
-        return history.difference(objectId, from, to);
+        return reader.difference(objectId, from, to);
     }
 }

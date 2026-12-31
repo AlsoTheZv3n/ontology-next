@@ -6,6 +6,7 @@ import lombok.Getter;
 import tools.jackson.databind.JsonNode;
 
 import java.time.Instant;
+import java.util.Set;
 import java.util.UUID;
 
 @Getter
@@ -21,4 +22,7 @@ public class OntologyObject {
     private final int schemaVersion;
     private final Instant createdAt;
     private final Instant updatedAt;
+    /** Names of properties that are missing here, or replaced, because the reader may not see them. */
+    @Builder.Default
+    private final Set<String> masked = Set.of();
 }

@@ -58,7 +58,13 @@ public class MetricCatalog {
         return all().stream().filter(m -> m.name().equals(name)).findFirst().orElseThrow(() -> OntologyException.notFound("Metric", name));
     }
 
+    /** Values over time are numbers that are compared and added up, so they are not encrypted. */
+    private static void requireNotIdentifying(Sensitivity sensitivity) {
+        if (sensitivity == Sensitivity.IDENTIFYING) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "A value over time cannot identify a person. Use a property for that");
+    }
+
     public Entry create(Metric m) {
+        requireNotIdentifying(m.sensitivity());
         UUID type = m.objectType() == null ? null : schema.type(m.objectType()).id();
         try {
             jdbc.update("""
@@ -76,6 +82,7 @@ public class MetricCatalog {
 
     /** Name, description and sensitivity can change at any time; what the stored values mean cannot. */
     public Entry update(String name, String displayName, String description, Sensitivity sensitivity) {
+        requireNotIdentifying(sensitivity);
         Entry current = get(name);
         jdbc.update("UPDATE metrics SET display_name = COALESCE(?, display_name), description = COALESCE(?, description), sensitivity = COALESCE(?, sensitivity) WHERE id = ?",
                 displayName, description, sensitivity == null ? null : sensitivity.name(), current.id());

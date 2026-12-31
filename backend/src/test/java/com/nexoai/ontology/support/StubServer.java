@@ -64,6 +64,12 @@ public final class StubServer implements AutoCloseable {
         otherwise = function;
     }
 
+    /** Forgets what was asked, and the prepared answers that nobody asked for. */
+    public void clear() {
+        queue.clear();
+        requests.clear();
+    }
+
     public List<Request> requests() {
         return requests;
     }

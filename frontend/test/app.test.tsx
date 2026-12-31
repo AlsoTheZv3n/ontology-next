@@ -38,7 +38,7 @@ test('the menu shows only what the person may use', async () => {
   platform(c => c.path === '/graphql' ? { body: { data: { t0: { totalCount: 0 } } } } : undefined, ['schema:read', 'objects:read'])
   open('/')
   const menu = await screen.findByRole('navigation')
-  expect(within(menu).getAllByRole('link').map(l => l.textContent)).toEqual(['Overview', 'Objects', 'Screener', 'Schema', 'Settings'])
+  expect(within(menu).getAllByRole('link').map(l => l.textContent)).toEqual(['Overview', 'Objects', 'Screener', 'Schema', 'Functions', 'Settings'])
 })
 
 test('a token that has run out is renewed once for several requests', async () => {
@@ -136,6 +136,17 @@ test('a person is erased only after a look at what that changes', async () => {
   expect(calls.find(c => c.path === '/api/v1/privacy/erasure')!.body).toEqual({ identifiers: ['eva@example.com'], mode: 'EXACT', reason: null })
 })
 
+test('a new encryption key is created on request', async () => {
+  vi.stubGlobal('confirm', () => true)
+  const key = { version: 1, status: 'ACTIVE', createdAt: '2026-12-01T00:00:00Z', sweptAt: '2026-12-01T00:00:00Z' }
+  const calls = platform(c => c.path !== '/api/v1/privacy/keys' ? undefined : { body: c.method === 'POST' ? [{ ...key, version: 2, sweptAt: null }, { ...key, status: 'RETIRING' }] : [key] })
+  open('/privacy')
+  await userEvent.click(await screen.findByRole('button', { name: 'New key' }))
+  expect(await screen.findByText('data is being moved')).toBeTruthy()
+  expect(calls.filter(c => c.method === 'POST' && c.path === '/api/v1/privacy/keys')).toHaveLength(1)
+  expect((screen.getByRole('button', { name: 'New key' }) as HTMLButtonElement).disabled).toBe(true)
+})
+
 test('the screener asks the platform and shows where each number comes from', async () => {
   const revenue = { apiName: 'revenue', displayName: 'Revenue', monetary: true, objectType: 'Company' }
   const calls = platform(c => {
@@ -211,6 +222,113 @@ test('an object goes to the next state, through an action where one is needed', 
   expect((calls.find(c => c.path === '/graphql')!.body as { variables: object }).variables).toEqual({ t: 'pay', id: 'o1', p: { status: 'paid' } })
 })
 
+test('a data profile restricts a type to the objects of a ward', async () => {
+  const calls = platform(c => {
+    if (c.path === '/api/v1/ontology/link-types') return { body: [{ id: 'l1', apiName: 'part_of', displayName: 'Part of', sourceObjectTypeId: COMPANY.id, targetObjectTypeId: COMPANY.id, cardinality: 'MANY_TO_ONE', description: null, properties: [] }] }
+    if (c.path === '/graphql') return { body: { data: { searchObjects: { items: [object('o9', { name: 'Holding' })] } } } }
+  })
+  open('/data-profiles')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'New profile' }))
+  await user.type(screen.getByLabelText('Name'), 'Reception')
+  await user.selectOptions(screen.getByLabelText('Clinical data'), 'hidden')
+  await user.selectOptions(screen.getByLabelText('Add an exception for'), 'Company')
+  await user.selectOptions(screen.getByLabelText('Objects'), 'read only')
+  await user.selectOptions(screen.getByLabelText('Only some of them'), 'those that are linked to certain objects')
+  await user.selectOptions(screen.getByLabelText('Next link'), 'Part of')
+  await user.type(screen.getByLabelText('Company with Name'), 'Hold')
+  await user.click(await screen.findByRole('button', { name: 'Holding' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.find(c => c.method === 'POST' && c.path === '/api/v1/data-profiles')?.body).toEqual({ name: 'Reception', description: null, rules: { identifying: 'VISIBLE', clinical: 'HIDDEN', otherTypes: 'WRITE', purpose: null, export: false, emergency: false,
+    types: { Company: { level: 'READ', identifying: null, clinical: null, rows: { path: ['part_of'], objects: ['o9'], property: null, values: [] } } } } }))
+})
+
+test('hidden data is named, and shown in an emergency', async () => {
+  let until: string | null = null
+  const calls = platform(c => {
+    if (c.path === '/api/v1/me/data-profile') return { body: { profile: 'Ward north', description: null, purpose: null, emergencyPossible: true, emergencyUntil: until } }
+    if (c.path === '/api/v1/me/emergency-access') { until = c.method === 'POST' ? '2026-01-02T09:00:00Z' : null; return { status: 201, body: {} } }
+    if (c.path === '/api/v1/objects/o1') return { body: { ...object('o1', { name: 'Alder AG', ...(until ? { employees: 12 } : {}) }), masked: until ? [] : ['employees'] } }
+  })
+  open('/objects/o1')
+  const user = userEvent.setup()
+  await screen.findByText('hidden from you')
+  await user.click(await screen.findByRole('button', { name: 'Emergency access' }))
+  await user.type(screen.getByLabelText('Reason'), 'Unconscious patient')
+  await user.click(screen.getByRole('button', { name: 'Show all data' }))
+  await screen.findByText(/Emergency access until/)
+  await screen.findByText('12')
+  expect(calls.find(c => c.path === '/api/v1/me/emergency-access')!.body).toEqual({ reason: 'Unconscious patient', minutes: 60 })
+})
+
+test('a cohort is counted, and its definition stands next to the number', async () => {
+  const definition = { criteria: [{ kind: 'CONDITION', codes: ['E10', 'E11'] }, { kind: 'VALUE', metric: 'hba1c', operator: 'GREATER_THAN', value: 7, unit: '%', withinMonths: 12 }] }
+  const answer = { id: 'r1', cohortId: null, definition, criteria: ['condition E10 or E11, including more specific codes', 'last value of hba1c in the last 12 months > 7 %'], asOf: '2026-01-02', dataAt: '2026-01-02T08:00:00Z',
+    codes: [[{ system: null, code: 'E11.9', display: 'Type 2 diabetes' }], []], patients: 97, fewerThan: null, population: 1000, fingerprint: 'a' }
+  const calls = platform(c => {
+    if (c.path === '/api/v1/metrics') return { body: [{ apiName: 'hba1c', displayName: 'HbA1c', monetary: false, objectType: 'Patient' }] }
+    if (c.path === '/api/v1/cohorts/runs') return { body: c.method === 'POST' ? answer : [{ ...answer, id: 'r0', patients: null, fewerThan: 5, fingerprint: null }] }
+    if (c.path === '/api/v1/cohorts/members') return { body: [{ ...object('o1', { familyName: 'Muster', birthYear: 1950, sex: 'female' }), objectType: 'Patient' }] }
+  })
+  open('/cohorts')
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Codes, such as E11'), 'E10, E11')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.selectOptions(screen.getByLabelText('Criterion'), 'Value')
+  await user.selectOptions(screen.getByLabelText('Last value'), 'GREATER_THAN')
+  await user.type(screen.getByLabelText('Number'), '7')
+  await user.type(screen.getByLabelText('Unit'), '%')
+  await user.type(screen.getByLabelText('In the last months'), '12')
+  await user.click(screen.getByRole('button', { name: 'Add' }))
+  await user.click(screen.getByRole('button', { name: 'Count patients' }))
+  expect((await screen.findByRole('status')).textContent).toMatch(/^97 of 1.000 patients$/)
+  expect((calls.find(c => c.method === 'POST' && c.path === '/api/v1/cohorts/runs')!.body as { definition: object }).definition).toEqual(definition)
+  screen.getByText('condition E10 or E11, including more specific codes')
+  screen.getByText(/^fewer than 5 of 1.000$/)
+  await user.click(screen.getByRole('button', { name: 'Show the patients' }))
+  await screen.findByRole('link', { name: 'Muster' })
+})
+
+test('a function is tried out before it is saved', async () => {
+  const calls = platform(c => c.path === '/api/v1/functions/evaluate' ? { body: { value: 24.7, micros: 40 } } : undefined)
+  open('/functions')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'New function' }))
+  await user.type(screen.getByLabelText('Name'), 'bmi')
+  await user.type(screen.getByLabelText('Parameters, with commas'), 'weight, height')
+  await user.type(screen.getByLabelText('Formula'), 'round(weight / (height * height), 1)')
+  await user.type(screen.getByLabelText('weight'), '80')
+  await user.type(screen.getByLabelText('height'), '1.8')
+  await user.click(screen.getByRole('button', { name: 'Try it out' }))
+  expect((await screen.findByRole('status')).textContent).toBe('= 24.7')
+  expect(calls.find(c => c.path === '/api/v1/functions/evaluate')!.body).toEqual({ expression: 'round(weight / (height * height), 1)', input: { weight: 80, height: 1.8 } })
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.path).toBe('/api/v1/functions/bmi'))
+  expect(calls.find(c => c.method === 'PUT')!.body).toEqual({ description: null, parameters: ['weight', 'height'], expression: 'round(weight / (height * height), 1)' })
+})
+
+test('a text fills the form, and the person creates the object', async () => {
+  const text = 'Alder AG has twelve people'
+  const calls = platform(c => {
+    if (c.path === '/api/v1/settings/language-models') return { body: { allowed: null, inUse: { provider: 'ollama', model: 'small', local: true }, configured: [], namesHidden: false } }
+    if (c.path === '/graphql' && JSON.stringify(c.body).includes('extractProperties')) return { body: { data: { extractProperties: { values: [
+      { property: 'name', value: 'Alder AG', confidence: 0.98, quote: 'Alder AG' }, { property: 'employees', value: 12, confidence: 0.5, quote: 'twelve people' }] } } } }
+    if (c.path === '/graphql') return { body: { data: { searchObjects: { items: [], totalCount: 0, hasNextPage: false, cursor: null } } } }
+    if (c.path === '/api/v1/objects/o1') return { body: object('o1', { name: 'Alder AG' }) }
+    if (c.path === '/api/v1/objects' && c.method === 'POST') return { status: 201, body: object('o1', { name: 'Alder AG' }) }
+  })
+  open('/browse/Company')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'New' }))
+  await user.click(await screen.findByText('Fill in from a text'))
+  await user.type(screen.getByLabelText(/^Text/), text)
+  await user.click(screen.getByRole('button', { name: 'Suggest values' }))
+  expect(await screen.findByText('“twelve people” – 50 % sure, please check')).toBeTruthy()
+  expect(calls.some(c => c.path === '/api/v1/objects')).toBe(false)
+  await user.click(screen.getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(calls.find(c => c.path === '/api/v1/objects')?.body).toEqual({ objectType: 'Company', properties: { name: 'Alder AG', employees: 12 } }))
+})
+
 test('a page that fails says why', async () => {
   platform(c => c.path === '/api/v1/connectors' ? { status: 503, body: { detail: 'The database is being maintained' } } : undefined)
   open('/connectors')
@@ -222,12 +340,13 @@ test('every page opens', async () => {
     if (c.path === '/graphql') return { body: { data: { getPendingActions: [], getActionLog: [], searchObjects: { items: [], totalCount: 0, hasNextPage: false, cursor: null }, t0: { totalCount: 0 } } } }
     if (c.path === '/api/v1/tenant') return { body: { tenant: { name: 'Acme', slug: 'acme', plan: 'PRO', maxObjectTypes: 50, maxObjects: 1000, maxConnectors: 10 }, usage: { objectTypes: 1, objects: 2, connectors: 0, users: 1 } } }
     if (c.path === '/api/v1/settings/medical-data') return { body: { policy: 'BLOCKED' } }
+    if (c.path === '/api/v1/settings/language-models') return { body: { allowed: ['local'], inUse: null, configured: [], namesHidden: false } }
     if (c.path === '/api/v1/notifications/settings') return { body: { language: 'en', channels: [], available: ['SLACK'] } }
     if (c.path === '/api/v1/billing/usage') return { body: { events: { AGENT_CALL: 3 } } }
     if (c.path.endsWith('/report')) return { status: 404, body: { detail: 'Report not found', code: 'NOT_FOUND' } }
   })
   for (const [path, title] of [['/actions', 'Approvals'], ['/connectors', 'Data sources'], ['/duplicates', 'Duplicates'], ['/quality', 'Data quality'], ['/workflows', 'Workflows'], ['/schema', 'Schema'], ['/screener', 'Screener'],
-    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Erase a person'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
+    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/access-log', 'Access log'], ['/data-profiles', 'Data profiles'], ['/cohorts', 'Cohorts'], ['/functions', 'Functions'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
     window.history.pushState({}, '', path)
     const view = render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: title }), path).toBeTruthy()

@@ -104,6 +104,12 @@ public class ActionEngine {
         return store.types(targetType);
     }
 
+    /** The object type that an action changes. */
+    @Transactional(readOnly = true)
+    public String targetOf(String actionType) {
+        return type(actionType).targetType();
+    }
+
     @Transactional(readOnly = true)
     public List<ActionRecord> log(UUID objectId, int limit) {
         return store.records(objectId, Math.clamp(limit, 1, 200));

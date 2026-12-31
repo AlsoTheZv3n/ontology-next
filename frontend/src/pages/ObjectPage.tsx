@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Eye, EyeOff, GitFork, Pencil, Trash2 } from 'lucide-react'
+import { Eye, EyeOff, GitFork, Pencil, ScanEye, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { label, showAmount, showDay, showTime, showValue } from '@/lib/format'
 import { api, ApiError, gql } from '@/lib/http'
-import { readProperties, useLinkTypes, useObjectTypes } from '@/lib/schema'
+import { readProperties, useEntered, useLinkTypes, useObjectTypes } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import type { LinkType, Metric, ObjectItem, ObjectType, Observation, Properties, SourceInfo } from '@/lib/types'
-import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Loading, Page, Select, Table, Tabs, Textarea } from '@/ui'
+import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Loaded, Loading, Page, Select, Table, Tabs, Textarea } from '@/ui'
 import { Chart } from '@/ui/Chart'
+import { ObjectPicker } from '@/ui/ObjectPicker'
 import { PropertyInput } from '@/ui/PropertyInput'
 
 interface Neighbour { id: string; properties: Properties; object: ObjectItem }
@@ -36,12 +37,13 @@ export default function ObjectPage() {
 
   if (!object.data || !types.data) return <Page title="Object">{object.error || types.error ? <ErrorBox error={object.error ?? types.error} /> : <Loading />}</Page>
   const o = object.data, type = types.data.find(t => t.apiName === o.objectType)
-  const origin = new Map<string, Lineage>()
+  const origin = new Map<string, Lineage>(), masked = new Set(o.masked)
   lineage.data?.forEach(l => { if (!origin.has(l.property)) origin.set(l.property, l) })
   return (
     <Page title={label(o)} description={<><Link className="hover:underline" to={`/browse/${o.objectType}`}>{type?.displayName ?? o.objectType}</Link> · changed {showTime(o.updatedAt ?? o.createdAt)}</>} actions={<>
       <Button onClick={() => watch.mutate()} disabled={watch.isPending}>{watching ? <EyeOff size={16} /> : <Eye size={16} />}{watching ? 'Stop watching' : 'Watch'}</Button>
       <Link to={`/graph/${o.id}`} className="inline-flex h-9 items-center gap-2 rounded-lg bg-surface-high px-3.5 text-sm font-medium hover:bg-surface-highest"><GitFork size={16} />Graph</Link>
+      {can('access-log:read') && <Link to={`/access-log?objectId=${o.id}`} className="inline-flex h-9 items-center gap-2 rounded-lg bg-surface-high px-3.5 text-sm font-medium hover:bg-surface-highest"><ScanEye size={16} />Who saw it</Link>}
       {can('objects:write') && type && <Button onClick={() => setEditing(true)}><Pencil size={16} />Edit</Button>}
       {can('objects:delete') && <Button kind="danger" disabled={remove.isPending} onClick={() => { if (confirm(`Delete ${label(o)}?`)) remove.mutate() }}><Trash2 size={16} />Delete</Button>}
     </>}>
@@ -49,12 +51,12 @@ export default function ObjectPage() {
       <Tabs tabs={TABS} value={tab} onChange={setTab} />
       <State object={o} />
       {tab === 'details' && <Card padded={false}><Table head={['Property', 'Value', 'Comes from', 'Since']}>
-        {(type?.properties.map(p => [p.apiName, p.displayName] as const) ?? Object.keys(o.properties).map(k => [k, k] as const)).filter(([name]) => name in o.properties).map(([name, title]) => {
+        {(type?.properties.map(p => [p.apiName, p.displayName] as const) ?? Object.keys(o.properties).map(k => [k, k] as const)).filter(([name]) => name in o.properties || masked.has(name)).map(([name, title]) => {
           const from = origin.get(name), value = o.properties[name]
           return (
             <tr key={name}>
               <td className="whitespace-nowrap text-on-surface-dim">{title}</td>
-              <td className="break-words">{typeof value === 'string' && /^https?:\/\//.test(value) ? <a className="text-blue-300 hover:underline" href={value} target="_blank" rel="noreferrer">{value}</a> : showValue(value)}</td>
+              <td className="break-words">{typeof value === 'string' && /^https?:\/\//.test(value) ? <a className="text-blue-300 hover:underline" href={value} target="_blank" rel="noreferrer">{value}</a> : !(name in o.properties) ? <span className="italic text-on-surface-dim">hidden from you</span> : <>{showValue(value)}{masked.has(name) && <span className="ml-2"><Badge>pseudonym</Badge></span>}</>}</td>
               <td className="whitespace-nowrap">{from ? author(from) : '–'}</td>
               <td className="whitespace-nowrap">{showTime(from?.changedAt)}</td>
             </tr>)
@@ -96,15 +98,16 @@ function State({ object }: { object: ObjectItem }) {
 
 function Edit({ object, type, onClose }: { object: ObjectItem; type: ObjectType; onClose: () => void }) {
   const queries = useQueryClient()
+  const shown = useEntered(type.properties).filter(p => !object.masked?.includes(p.apiName))
   const save = useMutation({
-    mutationFn: (form: HTMLFormElement) => Promise.resolve().then(() => api<ObjectItem>(`/api/v1/objects/${object.id}`, { method: 'PATCH', query: { expectedVersion: object.version }, body: readProperties(form, type.properties, object.properties) })),
+    mutationFn: (form: HTMLFormElement) => Promise.resolve().then(() => api<ObjectItem>(`/api/v1/objects/${object.id}`, { method: 'PATCH', query: { expectedVersion: object.version }, body: readProperties(form, shown, object.properties) })),
     onSuccess: () => { queries.invalidateQueries({ queryKey: ['object', object.id] }); queries.invalidateQueries({ queryKey: ['objects'] }); onClose() },
   })
   const outdated = save.error instanceof ApiError && save.error.code === 'CONFLICT'
   return (
     <Dialog title={`Edit ${label(object)}`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" form="edit" disabled={save.isPending}>Save</Button></>}>
       <form id="edit" className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(e.currentTarget) }}>
-        {type.properties.map(p => <Field key={p.id} label={p.displayName + (p.isRequired ? ' *' : '')} hint={p.description}><PropertyInput property={p} name={p.apiName} value={object.properties[p.apiName]} required={p.isRequired} /></Field>)}
+        {shown.map(p => <Field key={p.id} label={p.displayName + (p.isRequired ? ' *' : '')} hint={p.description}><PropertyInput property={p} name={p.apiName} value={object.properties[p.apiName]} required={p.isRequired} /></Field>)}
       </form>
       <ErrorBox error={save.error} />
       {outdated && <Button onClick={() => { queries.invalidateQueries({ queryKey: ['object', object.id] }); onClose() }}>Show the current state</Button>}
@@ -156,27 +159,18 @@ function more(o: ObjectItem) {
 function AddLink({ object, own, types }: { object: ObjectItem; own: LinkType[]; types: ObjectType[] }) {
   const queries = useQueryClient()
   const [chosen, setChosen] = useState(own[0]?.id ?? '')
-  const [text, setText] = useState('')
   const link = own.find(l => l.id === chosen), target = types.find(t => t.id === link?.targetObjectTypeId)
-  const property = target?.properties.find(p => ['name', 'title', 'familyName'].includes(p.apiName)) ?? target?.properties.find(p => p.dataType === 'STRING')
-  const found = useQuery({
-    queryKey: ['objects', target?.apiName, 'pick', text], enabled: !!target && !!property && text.length > 1,
-    queryFn: () => gql<{ searchObjects: { items: ObjectItem[] } }>('query($t: String!, $f: [FilterInput!]) { searchObjects(objectType: $t, filter: $f, pagination: {limit: 8}) { items { id objectType properties version createdAt updatedAt } } }',
-      { t: target!.apiName, f: [{ property: property!.apiName, operator: 'CONTAINS', value: text }] }).then(d => d.searchObjects.items),
-  })
   const add = useMutation({
     mutationFn: (targetId: string) => api('/api/v1/links', { body: { linkType: link!.apiName, sourceId: object.id, targetId } }),
-    onSuccess: () => { setText(''); queries.invalidateQueries({ queryKey: ['object', object.id, 'links'] }) },
+    onSuccess: () => queries.invalidateQueries({ queryKey: ['object', object.id, 'links'] }),
   })
   if (own.length === 0) return null
   return (
     <Card title="Add a link">
-      <div className="flex flex-wrap items-end gap-2">
+      <div className="flex flex-wrap items-start gap-2">
         <Field label="Link"><Select value={chosen} onChange={e => setChosen(e.target.value)} className="w-56">{own.map(l => <option key={l.id} value={l.id}>{l.displayName}</option>)}</Select></Field>
-        <Field label={`${target?.displayName ?? 'Object'} with ${property?.displayName ?? 'text'}`}><Input value={text} onChange={e => setText(e.target.value)} className="w-64" /></Field>
+        <ObjectPicker key={chosen} type={target} disabled={add.isPending} onPick={o => add.mutate(o.id)} />
       </div>
-      {text.length > 1 && <div className="mt-3 flex flex-wrap gap-2">{found.data?.length === 0 && <span className="text-sm text-on-surface-dim">Nothing found</span>}
-        {found.data?.map(o => <Button key={o.id} disabled={add.isPending} onClick={() => add.mutate(o.id)}>{label(o)}</Button>)}</div>}
       <div className="mt-3"><ErrorBox error={add.error} /></div>
     </Card>
   )
@@ -228,9 +222,12 @@ function Series({ id, metric, latest }: { id: string; metric: Metric; latest: Ob
   )
 }
 
+/** Of a value that names a person, only a hash is kept. */
+const recorded = (value: string | null) => value === null ? '–' : /^hash:[\w-]{22}$/.test(value) ? <span className="italic text-on-surface-dim" title={value}>not kept</span> : value
+
 function History({ changes }: { changes: { data: Lineage[] | undefined; error: unknown; isPending: boolean } }) {
   return <Card padded={false}><Loaded query={changes}>{list => list.length === 0 ? <Empty>No change was recorded.</Empty> : <Table head={['When', 'Property', 'Before', 'After', 'By']}>{list.slice(0, 200).map(c => (
-    <tr key={c.id}><td className="whitespace-nowrap">{showTime(c.changedAt)}</td><td>{c.property}</td><td className="max-w-xs break-words text-on-surface-dim">{c.oldValue ?? '–'}</td><td className="max-w-xs break-words">{c.newValue ?? '–'}</td><td>{author(c)}</td></tr>))}</Table>}</Loaded></Card>
+    <tr key={c.id}><td className="whitespace-nowrap">{showTime(c.changedAt)}</td><td>{c.property}</td><td className="max-w-xs break-words text-on-surface-dim">{recorded(c.oldValue)}</td><td className="max-w-xs break-words">{recorded(c.newValue)}</td><td>{author(c)}</td></tr>))}</Table>}</Loaded></Card>
 }
 
 function Comments({ id }: { id: string }) {

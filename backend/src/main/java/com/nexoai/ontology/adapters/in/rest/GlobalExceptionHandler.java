@@ -84,6 +84,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleHttpMessageNotReadable(
             HttpMessageNotReadableException ex, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        // What a request object finds wrong with itself while it is read
+        for (Throwable cause = ex.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof OntologyException e) return problem(e.code(), e.getMessage(), e.details());
+        }
         return problem(ErrorCode.INVALID_REQUEST, "The request body is missing or cannot be read", List.of());
     }
 

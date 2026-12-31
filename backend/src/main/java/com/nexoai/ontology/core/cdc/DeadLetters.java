@@ -3,11 +3,11 @@ package com.nexoai.ontology.core.cdc;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.json.StorableJson;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -22,17 +22,17 @@ public class DeadLetters {
     public record DeadLetter(UUID id, String recordId, JsonNode event, String error, Instant createdAt) {}
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper;
+    private final FieldVault vault;
     private final CdcProcessor processor;
 
     void add(String stream, String recordId, JsonNode event, String error) {
         jdbc.update("INSERT INTO cdc_dead_letter_queue (stream_key, record_id, event_data, error_message) VALUES (?, ?, ?::jsonb, left(?, 2000))",
-                stream, recordId, StorableJson.clean(event).toString(), StorableJson.clean(error));
+                stream, recordId, vault.sealDocument(StorableJson.clean(event)).toString(), StorableJson.clean(error));
     }
 
     public List<DeadLetter> list(int limit) {
         return jdbc.query("SELECT * FROM cdc_dead_letter_queue ORDER BY created_at DESC LIMIT ?", (rs, i) ->
-                new DeadLetter(rs.getObject("id", UUID.class), rs.getString("record_id"), mapper.readTree(rs.getString("event_data")),
+                new DeadLetter(rs.getObject("id", UUID.class), rs.getString("record_id"), vault.openDocument(rs.getString("event_data")),
                         rs.getString("error_message"), rs.getObject("created_at", OffsetDateTime.class).toInstant()), Math.clamp(limit, 1, 500));
     }
 
@@ -42,7 +42,7 @@ public class DeadLetters {
                 .orElseThrow(() -> OntologyException.notFound("Event", id));
         CdcEvent event;
         try {
-            event = CdcEvent.parse(mapper.readTree(data));
+            event = CdcEvent.parse(vault.openDocument(data));
         } catch (IllegalArgumentException e) {
             throw new OntologyException(ErrorCode.VALIDATION_FAILED, e.getMessage());
         }

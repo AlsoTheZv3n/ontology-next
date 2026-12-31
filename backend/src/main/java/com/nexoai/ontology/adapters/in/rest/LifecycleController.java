@@ -1,6 +1,7 @@
 package com.nexoai.ontology.adapters.in.rest;
 
 import com.nexoai.ontology.adapters.in.graphql.ObjectView;
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
@@ -42,6 +43,7 @@ public class LifecycleController {
 
     private final LifecycleService lifecycles;
     private final SchemaCatalog schema;
+    private final ObjectReader reader;
     private final ObjectStore objects;
     private final ObjectWriter writer;
 
@@ -70,7 +72,7 @@ public class LifecycleController {
     @GetMapping("/api/v1/objects/{id}/transitions")
     @PreAuthorize("hasAuthority('objects:read')")
     public State state(@PathVariable UUID id) {
-        OntologyObject object = objects.get(id);
+        OntologyObject object = reader.get(id);
         Lifecycle lifecycle = schema.type(object.getObjectTypeId()).lifecycle();
         if (lifecycle == null) return new State(null, null, List.of());
         String state = object.getProperties().path(lifecycle.property()).asString(null);
@@ -82,6 +84,7 @@ public class LifecycleController {
     public ObjectView move(@PathVariable UUID id, @Valid @RequestBody Move body) {
         Lifecycle lifecycle = schema.type(objects.get(id).getObjectTypeId()).lifecycle();
         if (lifecycle == null) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "Objects of this type have no lifecycle");
-        return ObjectView.of(writer.update(id, JsonNodeFactory.instance.objectNode().put(lifecycle.property(), body.to()), body.expectedVersion(), ChangeSource.USER));
+        reader.requireWrite(null, id, List.of(lifecycle.property()));
+        return ObjectView.of(reader.shown("change", writer.update(id, JsonNodeFactory.instance.objectNode().put(lifecycle.property(), body.to()), body.expectedVersion(), ChangeSource.USER)));
     }
 }

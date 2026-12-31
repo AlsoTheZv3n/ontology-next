@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { showNumber, showTime } from '@/lib/format'
 import { api, download } from '@/lib/http'
+import { useLanguageModels } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import { Badge, Button, Card, Empty, ErrorBox, Field, Input, Loaded, Page, Select, StatusBadge, Table } from '@/ui'
 
@@ -16,6 +17,7 @@ export default function Settings() {
       <Password />
       <Mail />
       {can('schema:read') && <Medical />}
+      {can('schema:read') && <LanguageModels />}
       {can('export:run') && <Transfers />}
     </Page>
   )
@@ -91,6 +93,27 @@ function Medical() {
         {can('tenant:manage') && p !== 'REAL' && <Button className="mt-4" disabled={declare.isPending} onClick={() => { if (p === 'SYNTHETIC' || confirm('No data of real people may be entered in this workspace. Do you confirm that?')) declare.mutate(p === 'BLOCKED') }}>{p === 'BLOCKED' ? 'Allow invented data' : 'Block again'}</Button>}
       </>}</Loaded>
       <div className="mt-3"><ErrorBox error={declare.error} /></div>
+    </Card>
+  )
+}
+
+/** Which language models may receive data of the workspace. */
+function LanguageModels() {
+  const queries = useQueryClient()
+  const { can } = useSession()
+  const setting = useLanguageModels()
+  const allow = useMutation({ mutationFn: (allowed: string[] | null) => api('/api/v1/settings/language-models', { method: 'PUT', body: { allowed } }), onSuccess: () => queries.invalidateQueries({ queryKey: ['language-models'] }) })
+  return (
+    <Card title="Language model">
+      <Loaded query={setting}>{({ allowed, inUse, configured, namesHidden }) => <>
+        <p className="text-sm">{inUse ? <><Badge tone={inUse.local ? 'good' : 'info'}>{inUse.local ? 'on this installation' : 'external'}</Badge> The agent uses {inUse.model} ({inUse.provider}).{namesHidden && ' It receives placeholders in place of names and other values that identify people.'}</>
+          : <><Badge>none</Badge> {configured.length > 0 ? 'The model of this installation is not allowed here, so the agent does not work.' : 'The operator has set up no language model.'}</>}</p>
+        {can('tenant:manage') && <div className="mt-4 max-w-md"><Field label="Data of this workspace may go to"><Select value={allowed === null ? '' : allowed.join()} disabled={allow.isPending} onChange={e => allow.mutate(e.target.value ? e.target.value.split(',') : null)}>
+          <option value="">every model that the operator sets up</option><option value="local">models on this installation only</option>
+          {allowed !== null && allowed.join() !== 'local' && <option value={allowed.join()}>{allowed.join(', ')}</option>}
+          {configured.filter(m => !m.local && allowed?.join() !== m.provider).map(m => <option key={m.provider} value={m.provider}>{m.provider} only</option>)}</Select></Field></div>}
+      </>}</Loaded>
+      <div className="mt-3"><ErrorBox error={allow.error} /></div>
     </Card>
   )
 }

@@ -6,6 +6,7 @@ import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.tenant.SystemWork;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +39,7 @@ public class EmbeddingJob implements JobHandler {
     private final SystemWork systemWork;
     private final SchemaCatalog schema;
     private final JobQueue jobs;
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -48,13 +51,14 @@ public class EmbeddingJob implements JobHandler {
     @Override
     public void handle(JsonNode payload) {
         UUID typeId = UUID.fromString(payload.path("objectTypeId").asString());
+        FieldVault.Sealer sealer = vault.sealer(typeId);
         int total = 0;
         List<Pending> batch;
         while (!(batch = nextBatch(typeId)).isEmpty()) {
             jdbc.batchUpdate("""
                     UPDATE ontology_objects SET embedding = ?::vector, embedding_model = ?, embedded_at = now()
                      WHERE id = ? AND version = ?
-                    """, batch.stream().map(o -> new Object[]{vector(embeddings.embedObject(o.properties())),
+                    """, batch.stream().sorted(Comparator.comparing(o -> o.id().toString())).map(o -> new Object[]{vector(embeddings.embedObject(o.properties(), sealer::covers)),
                     embeddings.getModelName(), o.id(), o.version()}).toList());
             total += batch.size();
         }

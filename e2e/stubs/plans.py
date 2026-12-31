@@ -89,5 +89,12 @@ def close(question):
     return "I proposed to close it. A person has to agree."
 
 
-PLANS = [(r"three years in a row", rising), (r"expected earnings", earnings), (r"corrected", restated), (r"grew by more than", growth), (r"total assets of the companies", officer),
+def parcel(text):
+    """Reads a text about a parcel. A real model has to work for this; here, the passages are known."""
+    yield "proposeValues", {"values": [{"property": "receiver", "value": "Velo Muster", "quote": "Velo Muster", "confidence": 0.97},
+                                       {"property": "weight", "value": "12.5", "quote": "12,5 kg", "confidence": 0.95},
+                                       {"property": "volume", "value": "0.2", "quote": "ein Fünftel Kubikmeter", "confidence": 0.8}]}
+
+
+PLANS = [(r"^<text>\s*Ein Paket", parcel), (r"three years in a row", rising), (r"expected earnings", earnings), (r"corrected", restated), (r"grew by more than", growth), (r"total assets of the companies", officer),
          (r"which share|should I buy", advice), (r"customers per city", count), (r"close order", close)]

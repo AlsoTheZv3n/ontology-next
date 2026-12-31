@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 export interface Call { method: string; path: string; query: URLSearchParams; body: unknown; token: string | null }
 type Answer = { status?: number; body?: unknown } | undefined
 const ALL = ['schema:read', 'schema:write', 'objects:read', 'objects:write', 'objects:delete', 'actions:read', 'actions:approve', 'agent:use', 'comments:write', 'workflows:read', 'workflows:manage',
-  'connectors:read', 'connectors:manage', 'quality:read', 'quality:manage', 'audit:read', 'export:run', 'api-keys:manage', 'users:manage', 'tenant:manage', 'privacy:manage', 'reports:read']
+  'connectors:read', 'connectors:manage', 'quality:read', 'quality:manage', 'audit:read', 'export:run', 'api-keys:manage', 'users:manage', 'tenant:manage', 'privacy:manage', 'reports:read', 'access-log:read', 'cohorts:run', 'cohorts:members']
 
 export const session = (permissions = ALL, token = 'first') => ({
   accessToken: token, tokenType: 'Bearer', expiresIn: 900, user: { id: 'u1', email: 'anna@example.com', role: 'ADMIN', permissions }, tenant: { id: 't1', slug: 'acme', name: 'Acme', plan: 'PRO' },

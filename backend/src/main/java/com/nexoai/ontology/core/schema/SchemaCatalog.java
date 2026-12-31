@@ -26,7 +26,7 @@ public class SchemaCatalog {
                                 'name', p.api_name, 'displayName', p.display_name, 'dataType', p.data_type,
                                 'primaryKey', COALESCE(p.is_primary_key, FALSE), 'required', COALESCE(p.is_required, FALSE),
                                 'defaultValue', p.default_value, 'enumValues', COALESCE(p.enum_values, '[]'),
-                                'description', p.description, 'unit', p.unit, 'sensitivity', p.sensitivity) ORDER BY p.created_at, p.api_name)
+                                'description', p.description, 'unit', p.unit, 'sensitivity', p.sensitivity, 'formula', p.formula) ORDER BY p.created_at, p.api_name)
                                FROM property_types p WHERE p.object_type_id = t.id), '[]') AS properties
               FROM object_types t WHERE t.is_active
             """;

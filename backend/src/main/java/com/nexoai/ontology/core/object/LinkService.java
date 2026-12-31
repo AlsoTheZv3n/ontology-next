@@ -7,6 +7,7 @@ import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.PropertyValidator;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -29,6 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Creates and removes links. Link type, object types and cardinality are checked, changes are recorded. */
 @Service
@@ -61,7 +63,9 @@ public class LinkService {
     public record MovedLink(UUID id, UUID linkTypeId, UUID sourceId, UUID targetId, boolean dropped, JsonNode properties) {}
 
     private final SchemaCatalog schema;
+    private final ObjectStore objects;
     private final ChangeRecorder recorder;
+    private final FieldVault vault;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
@@ -90,13 +94,14 @@ public class LinkService {
         return new Link(id, type.name(), sourceId, targetId, checked);
     }
 
+    @Transactional(readOnly = true)
+    public Link get(UUID linkId) {
+        return get(linkId, "");
+    }
+
     /** Changes the given properties of a link; null removes one. */
     public Link update(UUID linkId, JsonNode change, ChangeSource source) {
-        Link link = jdbc.query("""
-                SELECT l.id, t.api_name, l.source_id, l.target_id, l.properties FROM object_links l JOIN link_types t ON t.id = l.link_type_id
-                 WHERE l.id = ? FOR UPDATE OF l
-                """, (rs, i) -> new Link(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
-                mapper.readTree(rs.getString(5))), linkId).stream().findFirst().orElseThrow(() -> OntologyException.notFound("Link", linkId));
+        Link link = get(linkId, " FOR UPDATE OF l");
         LinkDefinition type = schema.link(link.linkType());
         ObjectNode changed = checked(type, (ObjectNode) link.properties(), change);
         if (changed.equals(link.properties())) return link;
@@ -104,6 +109,14 @@ public class LinkService {
         recorder.links(List.of(new LinkChange(linkId, type.name(), link.sourceId(), type.sourceType(), link.targetId(), link.properties(), changed)),
                 source, Instant.now());
         return new Link(linkId, link.linkType(), link.sourceId(), link.targetId(), changed);
+    }
+
+    private Link get(UUID linkId, String lock) {
+        return jdbc.query("""
+                SELECT l.id, t.api_name, l.source_id, l.target_id, l.properties FROM object_links l JOIN link_types t ON t.id = l.link_type_id
+                 WHERE l.id = ?
+                """ + lock, (rs, i) -> new Link(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
+                mapper.readTree(rs.getString(5))), linkId).stream().findFirst().orElseThrow(() -> OntologyException.notFound("Link", linkId));
     }
 
     private ObjectNode checked(LinkDefinition type, ObjectNode current, JsonNode change) {
@@ -130,25 +143,26 @@ public class LinkService {
      */
     public Linked write(LinkDefinition type, boolean incoming, Map<UUID, List<Reference>> wanted, boolean only, UUID dataSourceId, ChangeSource source) {
         if (wanted.isEmpty()) return new Linked(0, 0);
-        UUID[] objects = wanted.keySet().toArray(UUID[]::new);
+        UUID[] ids = wanted.keySet().toArray(UUID[]::new);
         Map<Ends, Existing> existing = new HashMap<>();
         jdbc.query("SELECT id, source_id, target_id, data_source_id, properties FROM object_links WHERE link_type_id = ? AND "
                 + (incoming ? "target_id" : "source_id") + " = ANY(?)", rs -> {
             existing.put(new Ends(rs.getObject(2, UUID.class), rs.getObject(3, UUID.class)),
                     new Existing(rs.getObject(1, UUID.class), rs.getObject(4, UUID.class), (ObjectNode) mapper.readTree(rs.getString(5))));
-        }, type.id(), objects);
+        }, type.id(), ids);
         if (only) {
             jdbc.update("DELETE FROM pending_links WHERE link_type_id = ? AND incoming = ? AND object_id = ANY(?) AND data_source_id IS NOT DISTINCT FROM ?::uuid",
-                    type.id(), incoming, objects, dataSourceId);
+                    type.id(), incoming, ids, dataSourceId);
         }
 
         UUID otherType = incoming ? type.sourceTypeId() : type.targetTypeId();
+        FieldVault.Sealer sealer = vault.sealer(otherType);
         Map<ExternalRef, UUID> known = resolve(otherType, wanted.values().stream().flatMap(List::stream).map(Reference::object).collect(Collectors.toSet()));
         Map<Ends, ObjectNode> keep = new LinkedHashMap<>();
         List<Object[]> waiting = new ArrayList<>();
         wanted.forEach((object, references) -> references.forEach(r -> {
             UUID other = known.get(r.object());
-            if (other == null) waiting.add(pending(type, object, incoming, otherType, r, dataSourceId));
+            if (other == null) waiting.add(pending(sealer, type, object, incoming, otherType, r, dataSourceId));
             else keep.put(incoming ? new Ends(other, object) : new Ends(object, other), r.properties());
         }));
         if (only) {
@@ -175,12 +189,12 @@ public class LinkService {
         if (!refused.isEmpty()) {
             Map<UUID, ExternalRef> names = new HashMap<>();
             known.forEach((ref, id) -> names.put(id, ref));
-            refused.forEach(ends -> waiting.add(pending(type, incoming ? ends.targetId() : ends.sourceId(), incoming, otherType,
+            refused.forEach(ends -> waiting.add(pending(sealer, type, incoming ? ends.targetId() : ends.sourceId(), incoming, otherType,
                     new Reference(names.get(incoming ? ends.sourceId() : ends.targetId()), missing.get(ends)), dataSourceId)));
         }
         jdbc.batchUpdate("""
-                INSERT INTO pending_links (link_type_id, object_id, incoming, other_type_id, other_source_id, other_external_id, data_source_id, properties)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+                INSERT INTO pending_links (link_type_id, object_id, incoming, other_type_id, other_source_id, other_external_id, other_external_ref, data_source_id, properties)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
                 ON CONFLICT (link_type_id, object_id, incoming, other_type_id, other_source_id, other_external_id) DO UPDATE SET properties = EXCLUDED.properties
                 """, waiting);
         return new Linked(waiting.size(), changed.size() + missing.size() - refused.size());
@@ -212,14 +226,30 @@ public class LinkService {
 
     public record Pair(ExternalRef source, ExternalRef target, JsonNode properties) {}
 
-    private static Object[] pending(LinkDefinition type, UUID object, boolean incoming, UUID otherType, Reference other, UUID dataSourceId) {
-        return new Object[]{type.id(), object, incoming, otherType, other.object().dataSourceId(), other.object().externalId(), dataSourceId, other.properties().toString()};
+    private static Object[] pending(FieldVault.Sealer sealer, LinkDefinition type, UUID object, boolean incoming, UUID otherType, Reference other, UUID dataSourceId) {
+        String externalId = other.object().externalId();
+        return new Object[]{type.id(), object, incoming, otherType, other.object().dataSourceId(), sealer.externalId(externalId), sealer.externalRef(externalId), dataSourceId,
+                other.properties().toString()};
     }
 
-    /** Inserts links between existing objects of the right types. Returns those that the cardinality forbids. */
-    private Set<Ends> insertAll(LinkDefinition type, Map<Ends, ObjectNode> links, UUID dataSourceId, ChangeSource source) {
-        if (links.isEmpty()) return Set.of();
+    /** Inserts links between existing objects of the right types. Returns those that the cardinality forbids, or that lost an end. */
+    private Set<Ends> insertAll(LinkDefinition type, Map<Ends, ObjectNode> wanted, UUID dataSourceId, ChangeSource source) {
+        if (wanted.isEmpty()) return Set.of();
+        Map<UUID, UUID> now = objects.hold(wanted.keySet().stream().flatMap(e -> Stream.of(e.sourceId(), e.targetId())).collect(Collectors.toSet()));
         Set<Ends> refused = new LinkedHashSet<>();
+        Map<Ends, ObjectNode> links = new LinkedHashMap<>();
+        Map<Ends, Ends> asked = new HashMap<>();
+        wanted.forEach((ends, properties) -> {
+            Ends held = new Ends(now.get(ends.sourceId()), now.get(ends.targetId()));
+            if (held.sourceId() == null || held.targetId() == null) {
+                refused.add(ends);
+                return;
+            }
+            // The two are one object now, and a merge keeps no link from an object to itself
+            if (held.sourceId().equals(held.targetId()) && !ends.sourceId().equals(ends.targetId())) return;
+            links.put(held, properties);
+            asked.put(held, ends);
+        });
         Collection<Ends> allowed = links.keySet();
         if (!type.manyTargets() || !type.manySources()) {
             // One writer at a time per link type, otherwise two could each add the only allowed link
@@ -231,7 +261,7 @@ public class LinkService {
                 boolean free = (busySources == null || !busySources.contains(ends.sourceId()))
                         && (busyTargets == null || !busyTargets.contains(ends.targetId()));
                 if (!free) {
-                    refused.add(ends);
+                    refused.add(asked.get(ends));
                     continue;
                 }
                 if (busySources != null) busySources.add(ends.sourceId());
@@ -263,17 +293,21 @@ public class LinkService {
         Map<ExternalRef, UUID> known = new HashMap<>();
         Map<UUID, List<String>> bySource = new HashMap<>();
         refs.forEach(ref -> bySource.computeIfAbsent(ref.dataSourceId(), k -> new ArrayList<>()).add(ref.externalId()));
-        bySource.forEach((sourceId, externalIds) -> jdbc.query("""
-                SELECT external_id, object_id FROM object_sources
-                 WHERE object_type_id = ? AND data_source_id IS NOT DISTINCT FROM ?::uuid AND external_id = ANY(?)
-                """, rs -> { known.put(new ExternalRef(sourceId, rs.getString(1)), rs.getObject(2, UUID.class)); },
-                typeId, sourceId, externalIds.toArray(String[]::new)));
+        bySource.forEach((sourceId, externalIds) -> {
+            FieldVault.Lookup lookup = vault.externalIds(typeId, externalIds);
+            jdbc.query("""
+                    SELECT external_id, object_id FROM object_sources
+                     WHERE object_type_id = ? AND data_source_id IS NOT DISTINCT FROM ?::uuid AND external_id = ANY(?)
+                    """, rs -> { known.put(new ExternalRef(sourceId, lookup.original(rs.getString(1))), rs.getObject(2, UUID.class)); },
+                    typeId, sourceId, lookup.stored());
+        });
         return known;
     }
 
     /** Creates the links that waited for these objects. A link that no longer fits stays pending. */
     void resolvePending(UUID typeId, UUID dataSourceId, Map<String, UUID> arrived, ChangeSource source) {
         if (arrived.isEmpty()) return;
+        FieldVault.Lookup lookup = vault.externalIds(typeId, arrived.keySet());
         record Waiting(UUID id, String linkType, UUID object, boolean incoming, String externalId, UUID contributedBy, ObjectNode properties) {}
         List<Waiting> waiting = jdbc.query("""
                 SELECT p.id, l.api_name, p.object_id, p.incoming, p.other_external_id, p.data_source_id, p.properties
@@ -281,7 +315,7 @@ public class LinkService {
                  WHERE p.other_type_id = ? AND p.other_source_id IS NOT DISTINCT FROM ?::uuid
                    AND p.other_external_id = ANY(?)
                 """, (rs, i) -> new Waiting(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getBoolean(4),
-                rs.getString(5), rs.getObject(6, UUID.class), (ObjectNode) mapper.readTree(rs.getString(7))), typeId, dataSourceId, arrived.keySet().toArray(String[]::new));
+                lookup.original(rs.getString(5)), rs.getObject(6, UUID.class), (ObjectNode) mapper.readTree(rs.getString(7))), typeId, dataSourceId, lookup.stored());
         record Group(String linkType, UUID contributedBy) {}
         Map<Group, Map<Ends, Waiting>> groups = new LinkedHashMap<>();
         waiting.forEach(w -> groups.computeIfAbsent(new Group(w.linkType(), w.contributedBy()), k -> new LinkedHashMap<>())

@@ -5,6 +5,7 @@ import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.object.ObjectWriter.SourceRecord;
 import com.nexoai.ontology.core.schema.SchemaCatalog;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import com.nexoai.ontology.support.Api;
 import com.nexoai.ontology.support.IntegrationTest;
 import com.nexoai.ontology.support.Workspace;
@@ -32,6 +33,8 @@ class ObjectWriteIT extends IntegrationTest {
     ObjectWriter writer;
     @Autowired
     SchemaCatalog schema;
+    @Autowired
+    FieldVault vault;
     @Autowired
     TransactionTemplate transaction;
 
@@ -223,8 +226,9 @@ class ObjectWriteIT extends IntegrationTest {
         w.type("Loose", Map.of("unknownProperties", "QUARANTINE"), "a:STRING");
         String id = w.object("Loose", Map.of("a", "1", "b", 2));
         assertThat(w.get(id).path("properties").toString()).isEqualTo("{\"a\":\"1\"}");
-        assertThat(ownerJdbc.queryForObject("SELECT record::text FROM rejected_records WHERE object_id = ?::uuid", String.class, id))
-                .isEqualTo("{\"b\": 2}");
+        String stored = ownerJdbc.queryForObject("SELECT record::text FROM rejected_records WHERE object_id = ?::uuid", String.class, id);
+        assertThat(stored).startsWith("{\"$sealed\"");
+        assertThat(TenantContext.callAs(tenant.id(), "test", () -> vault.openDocument(stored)).toString()).isEqualTo("{\"b\":2}");
     }
 
     @Test

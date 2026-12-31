@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.service;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
+import com.nexoai.ontology.core.audit.AuditEventService;
 import com.nexoai.ontology.core.domain.*;
 import com.nexoai.ontology.core.domain.ports.in.*;
 import com.nexoai.ontology.core.domain.ports.out.*;
@@ -10,6 +11,7 @@ import com.nexoai.ontology.core.exception.*;
 import com.nexoai.ontology.core.object.PlanLimits;
 import com.nexoai.ontology.core.schema.TypeDefinition;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.ResealJob;
 import com.nexoai.ontology.core.versioning.SchemaVersioningService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -36,6 +39,8 @@ public class OntologyRegistryService implements
     private final LinkTypeRepository linkTypeRepository;
     private final SchemaVersioningService schemaVersioningService;
     private final PlanLimits limits;
+    private final AuditEventService audit;
+    private final ResealJob reseal;
     private final ObjectMapper objectMapper;
 
     // ── ObjectType Registration ──────────────────────────────────────────
@@ -115,6 +120,23 @@ public class OntologyRegistryService implements
         objectType.addProperty(property);
         PropertyType saved = propertyTypeRepository.save(property, objectTypeId);
         recordVersion(objectType, "Added property " + property.getApiName(), property.isRequired());
+        if (property.getSensitivity() == Sensitivity.IDENTIFYING) reseal.refresh();   // objects can have values from before
+        return saved;
+    }
+
+    /** Values that exist are encrypted, or decrypted, in the background. */
+    @Override
+    public PropertyType setSensitivity(UUID objectTypeId, UUID propertyId, Sensitivity sensitivity) {
+        ObjectType objectType = findObjectTypeOrThrow(objectTypeId);
+        PropertyType property = objectType.getProperties().stream().filter(p -> propertyId.equals(p.getId())).findFirst()
+                .orElseThrow(() -> OntologyException.notFound("Property", propertyId));
+        Sensitivity before = property.getSensitivity();
+        if (before == sensitivity) return property;
+        property.setSensitivity(sensitivity);
+        PropertyType saved = propertyTypeRepository.save(property, objectTypeId);
+        audit.record("SCHEMA", "PROPERTY_SENSITIVITY_CHANGED", "object_type", objectTypeId,
+                Map.of("objectType", objectType.getApiName(), "property", property.getApiName(), "from", before, "to", sensitivity));
+        if (before == Sensitivity.IDENTIFYING || sensitivity == Sensitivity.IDENTIFYING) reseal.refresh();
         return saved;
     }
 
@@ -181,11 +203,14 @@ public class OntologyRegistryService implements
         for (PropertyTypeCommand command : added) {
             PropertyType p = mapPropertyCommand(command);
             if (p.isPrimaryKey()) throw new OntologyException(ErrorCode.VALIDATION_FAILED, "A link has no primary key");
+            if (p.getSensitivity() == Sensitivity.IDENTIFYING) {
+                throw new OntologyException(ErrorCode.VALIDATION_FAILED, "What identifies a person belongs to an object, not to a link");
+            }
             if (all.stream().anyMatch(e -> e.name().equals(p.getApiName()))) {
                 throw new OntologyException(ErrorCode.CONFLICT, "Property '" + p.getApiName() + "' already exists");
             }
             all.add(new TypeDefinition.Property(p.getApiName(), p.getDisplayName(), p.getDataType(), false, p.isRequired(), p.getDefaultValue(),
-                    p.getEnumValues(), p.getDescription(), p.getUnit(), p.getSensitivity()));
+                    p.getEnumValues(), p.getDescription(), p.getUnit(), p.getSensitivity(), null));
         }
         return all;
     }

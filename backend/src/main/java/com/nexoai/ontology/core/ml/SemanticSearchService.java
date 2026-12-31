@@ -30,17 +30,17 @@ public class SemanticSearchService {
     private final ObjectStore objects;
     private final JdbcTemplate jdbc;
 
+    /** @param rows see {@link com.nexoai.ontology.core.object.ObjectQueryService} */
     @Transactional(readOnly = true)
-    public List<Hit> search(String query, String objectType, int limit, double minSimilarity) {
+    public List<Hit> search(String query, String objectType, int limit, double minSimilarity, String rows) {
         UUID typeId = schema.type(objectType).id();
         String vector = EmbeddingJob.vector(embeddings.embed(query));
         // The index returns neighbours of all tenants and types; continue until enough of them pass the filters
         jdbc.query("SELECT set_config('hnsw.iterative_scan', 'strict_order', true)", rs -> { });
         List<Scored> scored = jdbc.query("""
-                SELECT id, 1 - (embedding <=> ?::vector) AS similarity FROM ontology_objects
-                 WHERE object_type_id = ? AND deleted_at IS NULL AND embedding IS NOT NULL AND embedding_model = ?
-                 ORDER BY embedding <=> ?::vector LIMIT ?
-                """, (rs, i) -> new Scored(rs.getObject("id", UUID.class), rs.getDouble("similarity")),
+                SELECT o.id, 1 - (o.embedding <=> ?::vector) AS similarity FROM ontology_objects o
+                 WHERE o.object_type_id = ? AND o.deleted_at IS NULL AND o.embedding IS NOT NULL AND o.embedding_model = ?
+                """ + rows + " ORDER BY o.embedding <=> ?::vector LIMIT ?", (rs, i) -> new Scored(rs.getObject("id", UUID.class), rs.getDouble("similarity")),
                 vector, typeId, embeddings.getModelName(), vector, Math.clamp(limit, 1, MAX_RESULTS));
         Map<UUID, OntologyObject> found = objects.byIds(scored.stream().map(Scored::id).toList());
         List<Hit> hits = new ArrayList<>();

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.workflow.Trigger;
 import com.nexoai.ontology.core.workflow.Workflow;
 import com.nexoai.ontology.core.workflow.WorkflowRun;
@@ -41,6 +42,7 @@ public class WorkflowController {
     }
 
     private final WorkflowService workflows;
+    private final ObjectReader reader;
 
     @GetMapping
     @PreAuthorize("hasAuthority('workflows:read')")
@@ -85,18 +87,18 @@ public class WorkflowController {
     @GetMapping("/{id}/runs")
     @PreAuthorize("hasAuthority('workflows:read')")
     public List<WorkflowRun> runs(@PathVariable UUID id, @RequestParam(defaultValue = "50") int limit) {
-        return workflows.runs(id, limit);
+        return reader.runs(workflows.runs(id, limit));
     }
 
     @GetMapping("/runs/{runId}")
     @PreAuthorize("hasAuthority('workflows:read')")
     public WorkflowRun run(@PathVariable UUID runId) {
-        return workflows.run(runId);
+        return reader.runs(List.of(workflows.run(runId))).getFirst();
     }
 
     @PostMapping("/runs/{runId}/cancel")
     @PreAuthorize("hasAuthority('workflows:manage')")
     public WorkflowRun cancel(@PathVariable UUID runId) {
-        return workflows.cancel(runId);
+        return reader.runs(List.of(workflows.cancel(runId))).getFirst();
     }
 }

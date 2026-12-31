@@ -2,7 +2,7 @@
 
 Every REST and GraphQL handler names the permission it needs with `@PreAuthorize`. A user gets the
 permissions of the role; an API key gets exactly the scopes it was created with, which use the same
-names and cannot exceed those of its creator. `PermissionMatrixTest` keeps this table and the rule
+names and cannot exceed those of its creator. Which data these functions show can be restricted further with [data profiles](adr/0007-data-profiles.md). `PermissionMatrixTest` keeps this table and the rule
 "every handler names a permission" in step with the code.
 
 | Permission | VIEWER | MEMBER | ADMIN | OWNER | Allows to |
@@ -16,7 +16,7 @@ names and cannot exceed those of its creator. `PermissionMatrixTest` keeps this 
 | `actions:execute` | | ✓ | ✓ | ✓ | run actions |
 | `actions:approve` | | | ✓ | ✓ | approve actions that wait for confirmation |
 | `actions:manage` | | | ✓ | ✓ | define action types |
-| `agent:use` | | ✓ | ✓ | ✓ | chat with the agent |
+| `agent:use` | | ✓ | ✓ | ✓ | chat with the agent, extract values from texts |
 | `comments:write` | | ✓ | ✓ | ✓ | comment on objects |
 | `reports:read` | ✓ | ✓ | ✓ | ✓ | read dashboards, reports and usage |
 | `reports:write` | | ✓ | ✓ | ✓ | create dashboards |
@@ -27,10 +27,13 @@ names and cannot exceed those of its creator. `PermissionMatrixTest` keeps this 
 | `quality:read` | ✓ | ✓ | ✓ | ✓ | read quality reports, rules and duplicate candidates |
 | `quality:manage` | | | ✓ | ✓ | define rules, scan, decide on duplicates |
 | `audit:read` | | | ✓ | ✓ | read and export the audit trail |
+| `cohorts:run` | | ✓ | ✓ | ✓ | define [cohorts](cohorts.md) and count their patients |
+| `cohorts:members` | | | ✓ | ✓ | see the patients of a cohort, and counts below the minimum |
 | `export:run` | | | ✓ | ✓ | export data |
 | `api-keys:manage` | | | ✓ | ✓ | create and revoke API keys |
 | `users:manage` | | | ✓ | ✓ | invite, change and deactivate users |
-| `privacy:manage` | | | | ✓ | erase personal data of a data subject |
+| `privacy:manage` | | | | ✓ | erase personal data of a data subject, manage encryption keys and [data profiles](adr/0007-data-profiles.md) |
+| `access-log:read` | | | | ✓ | see who read data about people |
 | `tenant:manage` | | | | ✓ | manage owners and the workspace |
 
 Only owners can invite, change, reset or deactivate owners, and the last active owner cannot be

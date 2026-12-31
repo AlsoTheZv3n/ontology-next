@@ -1,6 +1,6 @@
 """All GraphQL operations of this client. tests/test_operations.py checks them against the schema of the server."""
 
-_OBJECT = "id objectType properties version createdAt updatedAt"
+_OBJECT = "id objectType properties version createdAt updatedAt masked"
 
 SEARCH_OBJECTS = f"""
 query SearchObjects($objectType: String!, $filter: [FilterInput!], $sort: SortInput, $pagination: PaginationInput) {{

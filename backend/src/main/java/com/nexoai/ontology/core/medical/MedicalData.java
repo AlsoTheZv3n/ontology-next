@@ -61,6 +61,10 @@ public class MedicalData {
         if (policy == Policy.REAL && !realAllowed) {
             throw new OntologyException(ErrorCode.CONFLICT, "This installation does not accept real medical data (MEDICAL_REAL_DATA). docs/adr/0005-medical-data.md says what has to happen first.");
         }
+        if (policy == Policy.REAL && !Boolean.TRUE.equals(TenantContext.callAs(tenant, TenantContext.getCurrentUser(), () ->
+                jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM tenants WHERE id = ? AND default_profile_id IS NOT NULL)", Boolean.class, tenant)))) {
+            throw new OntologyException(ErrorCode.CONFLICT, "The workspace needs a default data profile first, so that nobody sees diagnoses by accident");
+        }
         if (jdbc.update("UPDATE tenants SET medical_data = ? WHERE id = ?", policy.name(), tenant) == 0) throw OntologyException.notFound("Tenant", tenant);
         TenantContext.runAs(tenant, TenantContext.getCurrentUser(), () ->
                 audit.record("PRIVACY", "MEDICAL_DATA_POLICY_CHANGED", "tenant", tenant, Map.of("policy", policy)));

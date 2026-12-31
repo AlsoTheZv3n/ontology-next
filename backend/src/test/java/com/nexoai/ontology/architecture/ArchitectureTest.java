@@ -17,8 +17,12 @@ class ArchitectureTest {
     private static final Path SOURCES = Path.of("src/main/java/com/nexoai/ontology");
 
     private static List<String> filesMatching(String pattern, String... except) throws IOException {
+        return filesMatching(SOURCES, pattern, except);
+    }
+
+    private static List<String> filesMatching(Path folder, String pattern, String... except) throws IOException {
         Pattern p = Pattern.compile(pattern);
-        try (Stream<Path> files = Files.walk(SOURCES)) {
+        try (Stream<Path> files = Files.walk(folder)) {
             return files.filter(f -> f.toString().endsWith(".java")).filter(f -> {
                 try {
                     return p.matcher(Files.readString(f)).find();
@@ -42,6 +46,16 @@ class ArchitectureTest {
         assertThat(filesMatching("(INSERT INTO|UPDATE|DELETE FROM) ontology_objects"))
                 .containsExactlyInAnyOrder("ObjectWriter.java", "EmbeddingJob.java", "GdprErasureService.java");
         assertThat(filesMatching("(INSERT INTO|DELETE FROM|UPDATE) object_links")).containsExactly("LinkService.java");
+    }
+
+    /** What reads around ObjectReader is not in the access log. */
+    @Test
+    void data_of_objects_leaves_the_application_in_one_place() throws IOException {
+        String readers = "private final (ObjectQueryService|SemanticSearchService|ObjectHistoryService|LineageService|Screener) ";
+        for (String part : List.of("adapters/in", "core/agent")) {
+            assertThat(filesMatching(SOURCES.resolve(part), readers)).as(part).allMatch(name -> name.equals("AccessLogController.java"));   // needs ids only
+        }
+        assertThat(filesMatching(SOURCES.resolve("adapters/in"), "private final ObjectStore ")).as("only to look at the type").containsExactly("LifecycleController.java");
     }
 
     @Test

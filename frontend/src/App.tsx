@@ -23,8 +23,12 @@ const Workflows = lazy(() => import('@/pages/Workflows'))
 const WorkflowPage = lazy(() => import('@/pages/WorkflowPage'))
 const Agent = lazy(() => import('@/pages/Agent'))
 const Audit = lazy(() => import('@/pages/Audit'))
+const AccessLog = lazy(() => import('@/pages/AccessLog'))
+const Cohorts = lazy(() => import('@/pages/Cohorts'))
+const DataProfiles = lazy(() => import('@/pages/DataProfiles'))
 const Members = lazy(() => import('@/pages/Members'))
 const ApiKeys = lazy(() => import('@/pages/ApiKeys'))
+const Functions = lazy(() => import('@/pages/Functions'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const Privacy = lazy(() => import('@/pages/Privacy'))
 const Operations = lazy(() => import('@/pages/Operations'))
@@ -73,6 +77,8 @@ function SignedIn() {
             <Route path="/objects/:id" element={<ObjectPage />} />
             <Route path="/graph/:id" element={<Graph />} />
             <Route path="/screener" element={<Screener />} />
+            <Route path="/cohorts" element={<Cohorts />} />
+            <Route path="/functions" element={<Functions />} />
             <Route path="/schema" element={<Schema />} />
             <Route path="/connectors" element={<Connectors />} />
             <Route path="/connectors/:id" element={<ConnectorPage />} />
@@ -84,6 +90,8 @@ function SignedIn() {
             <Route path="/workflows/:id/runs/:run" element={<WorkflowPage />} />
             <Route path="/agent" element={<Agent />} />
             <Route path="/audit" element={<Audit />} />
+            <Route path="/access-log" element={<AccessLog />} />
+            <Route path="/data-profiles" element={<DataProfiles />} />
             <Route path="/members" element={<Members />} />
             <Route path="/api-keys" element={<ApiKeys />} />
             <Route path="/privacy" element={<Privacy />} />

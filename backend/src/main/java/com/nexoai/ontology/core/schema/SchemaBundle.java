@@ -14,10 +14,15 @@ import java.util.Map;
  *
  * @param matchRules by name of the object type
  * @param lifecycles by name of the object type
+ * @param functions  formulas under a name
+ * @param formulas   of computed properties, by the name of the object type and of the property
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record SchemaBundle(List<RegisterObjectTypeCommand> objectTypes, List<Link> linkTypes, Map<String, MatchRules> matchRules,
-                           List<Metric> metrics, Map<String, Lifecycle> lifecycles) {
+                           List<Metric> metrics, Map<String, Lifecycle> lifecycles, List<Function> functions, Map<String, Map<String, String>> formulas) {
+
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Function(String name, String description, List<String> parameters, String expression) {}
 
     /** @param sourceType name of the object type at the beginning of the link */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -30,5 +35,7 @@ public record SchemaBundle(List<RegisterObjectTypeCommand> objectTypes, List<Lin
         matchRules = matchRules == null ? Map.of() : matchRules;
         metrics = metrics == null ? List.of() : metrics;
         lifecycles = lifecycles == null ? Map.of() : lifecycles;
+        functions = functions == null ? List.of() : functions;
+        formulas = formulas == null ? Map.of() : formulas;
     }
 }

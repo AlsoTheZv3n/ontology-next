@@ -17,6 +17,7 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Duration;
 import java.util.List;
@@ -142,7 +143,8 @@ class CdcIT extends IntegrationTest {
         assertThat(failed.toString()).contains("REPLICA IDENTITY FULL");
         String path = "/api/v1/cdc/dlq/" + withoutName.path("id").asString();
         tenant.api().post(path + "/replay", null).expect(422);
-        ownerJdbc.update("UPDATE cdc_dead_letter_queue SET event_data = jsonb_set(event_data, '{after,name}', '\"repaired\"') WHERE id = ?::uuid", withoutName.path("id").asString());
+        ((ObjectNode) withoutName.at("/event/after")).put("name", "repaired");
+        ownerJdbc.update("UPDATE cdc_dead_letter_queue SET event_data = ?::jsonb WHERE id = ?::uuid", withoutName.path("event").toString(), withoutName.path("id").asString());
         tenant.api().post(path + "/replay", null).expect(204);
         tenant.api().post(path + "/replay", null).expect(404);
         assertThat(w.values(customers(), "name")).contains("repaired");

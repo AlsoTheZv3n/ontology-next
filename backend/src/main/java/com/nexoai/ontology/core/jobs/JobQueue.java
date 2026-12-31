@@ -21,6 +21,8 @@ public class JobQueue {
     public static final String DEAD = "DEAD";
     /** Type of the job that looks for duplicates of objects. */
     public static final String RESOLVE = "RESOLVE";
+    /** Computed properties of an object type have to be calculated again. */
+    public static final String RECOMPUTE = "RECOMPUTE";
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;

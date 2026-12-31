@@ -17,7 +17,7 @@ The user interface is at <http://localhost:3005>. To create the first workspace 
 `.env` before the start. Otherwise, the operator from `.env` creates workspaces, see [permissions](docs/permissions.md).
 
 In a new workspace, open *Schema → Templates* and install one, or define your own object types. Every setting is explained
-in [`.env.example`](.env.example). Keep a copy of `NEXO_ENCRYPTION_KEY`: without it, stored credentials are lost.
+in [`.env.example`](.env.example). Keep a copy of `NEXO_ENCRYPTION_KEY`: without it, stored credentials and encrypted values are lost.
 
 ## Use the API
 
@@ -76,11 +76,14 @@ mutation {
 | **Data sources** | Databases, REST interfaces, CSV files, FHIR servers, accounts at other services, changes of a PostgreSQL database as they happen, or deliveries [over the API](docs/batch.md). See [data sources](docs/connectors.md) |
 | **One object from several sources** | [Recognises duplicates](docs/duplicates.md), merges them, and can undo it. For each value it is known which source it comes from |
 | **Values over time** | [Figures with their period, source and every correction](docs/observations.md), and searches by them |
+| **Cohorts** | [Counts patients by criteria](docs/cohorts.md): diagnoses, medications, values, age and sex |
 | **Search** | Filters, meaning, neighbours in the graph, and earlier states of an object |
-| **Agent** | Answers with the tools of the platform. Changes are proposals that a person confirms |
+| **Agent** | Answers with the tools of the platform. Changes are proposals that a person confirms. [External models](docs/language-models.md) do not learn whom the data is about |
+| **Values from texts** | [Fills in a new object](docs/extraction.md) from an e-mail or a report, with the passage for every value; a person decides |
+| **Functions** | [Formulas under a name and computed properties](docs/functions.md), without a way out of their input |
 | **Workflows and approvals** | [What happens by itself](docs/workflows.md), actions that need a second person, and [states](docs/lifecycle.md) that objects go through |
 | **Access** | [Roles, API keys and permissions](docs/permissions.md); the database itself [keeps workspaces apart](docs/adr/0001-tenant-isolation.md) |
-| **Privacy** | [Erasure of a person](docs/privacy.md), [export](docs/export.md) and an audit trail. Clinical data is refused unless [conditions are met](docs/adr/0005-medical-data.md) |
+| **Privacy** | Identifying values are [encrypted](docs/adr/0006-field-encryption.md), and an [access log](docs/access-log.md) shows who read them. [Data profiles](docs/adr/0007-data-profiles.md) hide fields or objects from some people. [Erasure of a person](docs/privacy.md), [export](docs/export.md) and an audit trail. Clinical data is refused unless [conditions are met](docs/adr/0005-medical-data.md) |
 
 [`ingest/`](ingest/README.md) loads companies and figures from SEC EDGAR, FRED and Finnhub. Read
 [the terms of the sources](docs/data-sources.md) first. Nothing in this software is investment or medical advice.
@@ -96,7 +99,7 @@ What is missing or planned is in the [issues](https://github.com/AlsoTheZv3n/ont
 | `sdks/` | libraries for TypeScript and Python | see [sdks](sdks/README.md) |
 | `ingest/` | loads finance data | `pip install -e "ingest[dev]" && pytest ingest/tests` |
 | `e2e/` | the whole platform, with invented data and a scripted language model | `python e2e/run.py` |
-| `eval/` | questions to the agent with known answers, for a real model | see [eval/finance](eval/finance/README.md) |
+| `eval/` | questions to the agent and texts to extract from, with known answers, for a real model | see [eval/finance](eval/finance/README.md) and [eval/extraction](eval/extraction/README.md) |
 
 `e2e/run.py` starts an installation of its own on other ports and removes it afterwards. It needs
 `pip install -r e2e/requirements.txt` and `playwright install chromium`.

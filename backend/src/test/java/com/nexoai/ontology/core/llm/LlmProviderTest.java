@@ -2,6 +2,8 @@ package com.nexoai.ontology.core.llm;
 
 import com.nexoai.ontology.core.llm.LlmMessage.ToolCall;
 import com.nexoai.ontology.core.llm.LlmProperties.Endpoint;
+import com.nexoai.ontology.core.pseudonym.Pseudonymiser;
+import com.nexoai.ontology.core.pseudonym.Pseudonyms;
 import com.nexoai.ontology.support.StubServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -20,6 +22,8 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 /**
  * The contract with each provider: a conversation with a tool call, against answers in the format of
@@ -38,11 +42,42 @@ class LlmProviderTest {
         server.close();
     }
 
+    /** Nothing in these messages names people. */
+    private static final Pseudonyms NOTHING = new Pseudonymiser(null, null, null, null).start();
+
+    private final LlmPolicy policy = mock(LlmPolicy.class);
+
     private LlmGateway gateway(String provider, String model) {
+        return gateway(provider, model, false);
+    }
+
+    private LlmGateway gateway(String provider, String model, boolean strict) {
         Endpoint none = new Endpoint("", "", "", false);
-        Endpoint endpoint = new Endpoint(server.url(""), "key", model, false);
-        return new LlmGateway(new LlmProperties(provider, 1000, Duration.ofSeconds(2), null, null, provider.equals("anthropic") ? endpoint : none,
-                provider.equals("openai") ? endpoint : none, provider.equals("ollama") ? endpoint : none), HttpClient.newHttpClient(), JSON);
+        Endpoint endpoint = new Endpoint(server.url(""), "key", model, provider.equals("ollama"));
+        when(policy.allowed()).thenReturn(null);
+        return new LlmGateway(new LlmProperties(provider, 1000, Duration.ofSeconds(2), strict, null, null, provider.equals("anthropic") ? endpoint : none,
+                provider.equals("openai") ? endpoint : none, provider.equals("ollama") ? endpoint : none), HttpClient.newHttpClient(), JSON, policy);
+    }
+
+    @Test
+    void a_provider_that_a_workspace_does_not_allow_is_refused_at_startup_and_for_every_request() {
+        server.otherwise(200, "{\"models\":[{\"name\":\"m\"}]}");
+        when(policy.restrictions()).thenReturn(Map.of("clinic", List.of("local")));
+        assertThatThrownBy(() -> gateway("anthropic", "m", true).verify()).isInstanceOf(IllegalStateException.class).hasMessageContaining("clinic (allows local)");
+        gateway("anthropic", "m", false).verify();   // a warning
+        gateway("ollama", "m", true).verify();
+        LlmGateway external = gateway("anthropic", "m");
+        when(policy.allowed()).thenReturn(List.of("local"));
+        assertThatThrownBy(external::current).hasMessageContaining("allows only these language models: local");
+        LlmGateway local = gateway("ollama", "m");
+        when(policy.allowed()).thenReturn(List.of("local"));
+        assertThat(local.current().local()).isTrue();
+    }
+
+    @Test
+    void nothing_goes_to_an_external_provider_unchecked() {
+        assertThatThrownBy(() -> gateway("anthropic", "m").current().chat("", List.of(LlmMessage.user("?")), List.of(), null)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(server.requests()).isEmpty();
     }
 
     private static String fixture(String name) throws Exception {
@@ -52,11 +87,11 @@ class LlmProviderTest {
     @ParameterizedTest
     @CsvSource({"anthropic,/v1/messages", "openai,/chat/completions", "ollama,/api/chat"})
     void a_tool_call_and_its_result_are_sent_back_in_the_format_of_the_provider(String name, String path) throws Exception {
-        LlmProvider provider = gateway(name, "model-1").current();
+        LlmGateway.Model provider = gateway(name, "model-1").current();
         server.enqueue(200, fixture(name + "-tool-call.json"));
         server.enqueue(200, fixture(name + "-answer.json"));
 
-        LlmResponse first = provider.chat("Be brief.", List.of(LlmMessage.user("How many customers?")), TOOLS);
+        LlmResponse first = provider.chat("Be brief.", List.of(LlmMessage.user("How many customers?")), TOOLS, NOTHING);
         assertThat(first.toolCalls()).hasSize(2);
         assertThat(first.toolCalls()).allSatisfy(c -> assertThat(c.name()).isEqualTo("count"));
         assertThat(first.toolCalls().getFirst().arguments().path("type").asString()).isEqualTo("Customer");
@@ -64,7 +99,7 @@ class LlmProviderTest {
 
         LlmResponse second = provider.chat("Be brief.", List.of(LlmMessage.user("How many customers?"),
                 LlmMessage.assistant(first.content(), first.toolCalls()), LlmMessage.toolResult(a, "{\"data\":42}"),
-                LlmMessage.toolResult(b, "{\"data\":7}")), TOOLS);
+                LlmMessage.toolResult(b, "{\"data\":7}")), TOOLS, NOTHING);
         assertThat(second.content()).isEqualTo("There are 42 customers and 7 orders.");
         assertThat(second.toolCalls()).isEmpty();
         assertThat(second.inputTokens()).isEqualTo(120);
@@ -79,17 +114,17 @@ class LlmProviderTest {
     @ParameterizedTest
     @ValueSource(strings = {"anthropic", "openai", "ollama"})
     void failures_are_errors_and_never_answers(String name) {
-        LlmProvider provider = gateway(name, "model-1").current();
+        LlmGateway.Model provider = gateway(name, "model-1").current();
         List<LlmMessage> question = List.of(LlmMessage.user("?"));
         server.enqueue(401, "{\"error\":{\"message\":\"invalid key\"}}");
-        assertThatThrownBy(() -> provider.chat("", question, List.of())).isInstanceOf(LlmException.class)
+        assertThatThrownBy(() -> provider.chat("", question, List.of(), NOTHING)).isInstanceOf(LlmException.class)
                 .hasMessageContaining("invalid key").satisfies(e -> assertThat(((LlmException) e).kind()).isEqualTo(LlmException.Kind.CONFIGURATION));
         server.enqueue(200, "<html>");
-        assertThatThrownBy(() -> provider.chat("", question, List.of())).isInstanceOf(LlmException.class);
+        assertThatThrownBy(() -> provider.chat("", question, List.of(), NOTHING)).isInstanceOf(LlmException.class);
         server.enqueue(200, "{}");
-        assertThatThrownBy(() -> provider.chat("", question, List.of())).hasMessageContaining("empty answer");
+        assertThatThrownBy(() -> provider.chat("", question, List.of(), NOTHING)).hasMessageContaining("empty answer");
         server.close();
-        assertThatThrownBy(() -> provider.chat("", question, List.of()))
+        assertThatThrownBy(() -> provider.chat("", question, List.of(), NOTHING))
                 .satisfies(e -> assertThat(((LlmException) e).kind()).isEqualTo(LlmException.Kind.UNREACHABLE));
     }
 
@@ -97,7 +132,7 @@ class LlmProviderTest {
     void a_busy_provider_is_asked_again() throws Exception {
         server.enqueue(529, "{}");
         server.enqueue(200, fixture("anthropic-answer.json"));
-        assertThat(gateway("anthropic", "model-1").current().chat("", List.of(LlmMessage.user("?")), List.of()).content()).startsWith("There are");
+        assertThat(gateway("anthropic", "model-1").current().chat("", List.of(LlmMessage.user("?")), List.of(), NOTHING).content()).startsWith("There are");
     }
 
     @Test
@@ -111,7 +146,7 @@ class LlmProviderTest {
             return new StubServer.Answer(200, "{}", Map.of());
         });
         long start = System.nanoTime();
-        assertThatThrownBy(() -> gateway("openai", "m").current().chat("", List.of(LlmMessage.user("?")), List.of())).isInstanceOf(LlmException.class);
+        assertThatThrownBy(() -> gateway("openai", "m").current().chat("", List.of(LlmMessage.user("?")), List.of(), NOTHING)).isInstanceOf(LlmException.class);
         assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
     }
 

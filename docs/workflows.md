@@ -44,6 +44,7 @@ Every workflow can also be started with `POST /api/v1/workflows/{id}/trigger`. T
 |---|---|---|
 | `CONDITION` | `expression`, `then`, `else` | `matched` |
 | `COMPUTE` | `expression` | the value |
+| `FUNCTION` | `function`, `input` | the value of a [function of the workspace](functions.md) |
 | `WEBHOOK` | `url`, `method`, `headers`, `body` | `status`, `body` |
 | `EXECUTE_ACTION` | `actionType`, `objectId`, `params` | the result of the action |
 | `NOTIFY` | `title`, `body`, and `recipients` or `channel` (`SLACK`, `TEAMS`) with `webhookUrl` | |

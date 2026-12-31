@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.object.ObjectQuery.Filter;
 import com.nexoai.ontology.core.object.ObjectQueryService;
 import com.nexoai.ontology.core.object.ObjectQueryService.Aggregation;
@@ -38,14 +39,14 @@ public class ReportingController {
 
     public record DashboardRequest(@NotBlank @Size(max = 255) String name, @Size(max = 2000) String description, JsonNode widgets, JsonNode layout) {}
 
-    private final ObjectQueryService objects;
+    private final ObjectReader reader;
     private final DashboardService dashboards;
 
     /** The same calculation as the GraphQL field {@code aggregateObjects}. */
     @PostMapping("/reporting/aggregate")
     @PreAuthorize("hasAuthority('objects:read')")
     public List<Group> aggregate(@Valid @RequestBody AggregateRequest r) {
-        return objects.aggregate(r.objectType(), r.operation(), r.property(), r.groupBy(), r.filters());
+        return reader.aggregate(r.objectType(), r.operation(), r.property(), r.groupBy(), r.filters());
     }
 
     @GetMapping("/dashboards")

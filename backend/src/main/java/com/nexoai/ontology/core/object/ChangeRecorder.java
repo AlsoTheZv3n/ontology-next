@@ -3,6 +3,7 @@ package com.nexoai.ontology.core.object;
 import com.nexoai.ontology.core.cdc.ObjectChangeEvent;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.tenant.TenantContext;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +62,7 @@ class ChangeRecorder {
             """;
 
     private final JdbcTemplate jdbc;
+    private final FieldVault vault;
     private final ObjectMapper mapper;
     private final ApplicationEventPublisher events;
     private final List<ChangeListener> listeners;
@@ -68,6 +71,8 @@ class ChangeRecorder {
         if (changes.isEmpty()) return;
         String actor = TenantContext.getCurrentUser();
         OffsetDateTime now = at.atOffset(ZoneOffset.UTC);
+        Map<UUID, FieldVault.Sealer> sealers = new HashMap<>();
+        changes.forEach(c -> sealers.computeIfAbsent(c.subject().getObjectTypeId(), vault::sealer));
 
         UUID[] ids = changes.stream().map(c -> c.subject().getId()).toArray(UUID[]::new);
         jdbc.update("UPDATE object_history SET tx_to = ?, valid_to = ? WHERE object_id = ANY(?) AND tx_to IS NULL",
@@ -77,7 +82,7 @@ class ChangeRecorder {
                                             object_version, change_source, changed_by)
                 VALUES (?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
                 """, changes.stream().map(c -> new Object[]{c.subject().getId(), c.subject().getSchemaVersion(),
-                c.subject().getProperties().toString(), now, now, c.operation().name(), version(c),
+                sealers.get(c.subject().getObjectTypeId()).seal(c.subject().getProperties()).toString(), now, now, c.operation().name(), version(c),
                 source.type().name(), actor}).toList());
 
         List<Object[]> lineage = new ArrayList<>();
@@ -87,6 +92,7 @@ class ChangeRecorder {
         Map<Operation, Integer> usage = new LinkedHashMap<>();
         for (Change c : changes) {
             UUID id = c.subject().getId();
+            FieldVault.Sealer sealer = sealers.get(c.subject().getObjectTypeId());
             List<String> changed = new ArrayList<>();
             if (c.after() != null) {
                 JsonNode before = c.before() == null || c.operation() == Operation.RESTORE ? null : c.before().getProperties();
@@ -95,7 +101,7 @@ class ChangeRecorder {
                     if (Objects.equals(was, is)) continue;
                     changed.add(name);
                     lineage.add(new Object[]{id, name, source.type().name(), source.id(), source.name(),
-                            text(was), text(is), actor});
+                            sealer.trace(name, text(was)), sealer.trace(name, text(is)), actor});
                 }
             }
             Map<String, Object> details = new LinkedHashMap<>();

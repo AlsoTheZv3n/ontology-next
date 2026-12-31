@@ -2,6 +2,8 @@ type OntologyObject {
     id: ID!
     objectType: String!
     properties: JSON!
+    "Names of properties that the data profile of the reader hides or replaces by a pseudonym."
+    masked: [String!]!
     "Counts the changes. Pass it as expectedVersion to detect concurrent updates."
     version: Int!
     linkedObjects(linkType: String!, direction: LinkDirection = OUTGOING, limit: Int = 50): [OntologyObject!]!

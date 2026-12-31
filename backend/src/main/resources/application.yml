@@ -121,6 +121,15 @@ nexo:
   medical:
     # Whether workspaces may hold real patient data: blocked or allowed. See docs/adr/0005-medical-data.md first.
     real-data: ${MEDICAL_REAL_DATA:blocked}
+  access-log:
+    # How long it is kept who read data about people, see docs/access-log.md
+    retention-days: ${ACCESS_LOG_RETENTION_DAYS:1095}
+  functions:
+    # How long the record of executed formulas is kept, see docs/functions.md
+    log-retention: ${FUNCTION_LOG_RETENTION:30d}
+  agent:
+    # After this time without a message, a conversation forgets whom its placeholders stand for, see docs/language-models.md
+    placeholder-retention: ${AGENT_PLACEHOLDER_RETENTION:24h}
   sync:
     # Data sources that one instance loads at the same time
     concurrency: ${SYNC_CONCURRENCY:4}
@@ -164,6 +173,8 @@ nexo:
     provider: ${NEXO_LLM_PROVIDER:none}
     max-tokens: ${NEXO_LLM_MAX_TOKENS:4096}
     timeout: ${NEXO_LLM_TIMEOUT:120s}
+    # true: refuse to start if a workspace allows none of the configured providers
+    strict-workspaces: ${NEXO_LLM_STRICT_WORKSPACES:false}
     # Price of a million tokens; with both, the log of the agent shows what a question cost
     input-price: ${NEXO_LLM_INPUT_PRICE:}
     output-price: ${NEXO_LLM_OUTPUT_PRICE:}

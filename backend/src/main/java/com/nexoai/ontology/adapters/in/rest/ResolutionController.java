@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.entityresolution.ResolutionService;
 import com.nexoai.ontology.core.entityresolution.ResolutionService.Decision;
 import com.nexoai.ontology.core.entityresolution.ResolutionService.Pair;
@@ -25,11 +26,12 @@ import java.util.UUID;
 public class ResolutionController {
 
     private final ResolutionService resolution;
+    private final ObjectReader reader;
 
     @GetMapping("/pending")
     @PreAuthorize("hasAuthority('quality:read')")
     public List<Pair> pending(@RequestParam(defaultValue = "50") int limit) {
-        return resolution.pending(limit);
+        return reader.duplicates(limit);
     }
 
     @PostMapping("/scan")

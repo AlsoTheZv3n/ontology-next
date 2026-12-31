@@ -16,6 +16,8 @@ public record LlmProperties(
         @DefaultValue("none") String provider,
         @DefaultValue("4096") int maxTokens,
         @DefaultValue("120s") Duration timeout,
+        /** Whether the application refuses to start if a workspace does not allow any configured provider. */
+        @DefaultValue("false") boolean strictWorkspaces,
         /** Price of a million tokens that the model reads, in the currency the operator counts in; null if unknown. */
         BigDecimal inputPrice,
         BigDecimal outputPrice,

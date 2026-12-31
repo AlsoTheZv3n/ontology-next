@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.connector.ColumnMapping;
 import com.nexoai.ontology.core.connector.ConnectorService;
 import com.nexoai.ontology.core.connector.ConnectorService.Inspection;
@@ -104,6 +105,7 @@ public class ConnectorController {
 
     private final ConnectorService service;
     private final DataSourceStore store;
+    private final ObjectReader reader;
     private final PushService push;
     private final SchemaCatalog schema;
 
@@ -202,7 +204,7 @@ public class ConnectorController {
     @PreAuthorize("hasAuthority('connectors:manage')")
     public List<RejectedRecord> rejected(@PathVariable UUID id, @RequestParam(defaultValue = "100") int limit) {
         service.get(id);
-        return store.rejected(id, limit);
+        return reader.raw("rejected records", store.rejected(id, limit), RejectedRecord::id);
     }
 
     @GetMapping("/{id}/schema")

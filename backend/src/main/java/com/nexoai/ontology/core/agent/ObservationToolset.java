@@ -1,12 +1,12 @@
 package com.nexoai.ontology.core.agent;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.connector.DataSourceStore;
 import com.nexoai.ontology.core.connector.SourceInfo;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.lineage.LineageService;
 import com.nexoai.ontology.core.object.ObjectLabel;
 import com.nexoai.ontology.core.object.ObjectQuery.Operator;
-import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.observation.Frequency;
 import com.nexoai.ontology.core.observation.Freshness;
 import com.nexoai.ontology.core.observation.MetricCatalog;
@@ -50,11 +50,8 @@ class ObservationToolset implements AgentToolset {
     private static final int MAX_POINTS = 100, MAX_ROWS = 50, MAX_OBJECTS = 10, MAX_METRICS = 10, MAX_CHANGES = 20;
     private static final String FREQUENCY = "Without it, annual values and those at a moment are used";
 
-    private final ObservationService observations;
+    private final ObjectReader reader;
     private final MetricCatalog metrics;
-    private final Screener screener;
-    private final ObjectStore objects;
-    private final LineageService lineage;
     private final DataSourceStore sources;
     private final Clock clock;
 
@@ -100,11 +97,11 @@ class ObservationToolset implements AgentToolset {
     }
 
     private Object query(JsonNode a) {
-        OntologyObject object = objects.get(id(a, "objectId"));
+        OntologyObject object = reader.get(id(a, "objectId"));
         String metric = text(a, "metric");
         int latest = Math.clamp(a.path("latest").asInt(20), 1, MAX_POINTS);
         Range range = new Range(day(a, "from"), day(a, "to"), latest, frequency(a, "frequency"), null, day(a, "knownAt"), false);
-        List<Observation> values = observations.compare(List.of(object.getId()), List.of(metric), range).getFirst().values();
+        List<Observation> values = reader.compare(List.of(object.getId()), List.of(metric), range).getFirst().values();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("object", ObjectLabel.of(object));
         result.put("metric", metric);
@@ -123,7 +120,7 @@ class ObservationToolset implements AgentToolset {
         List<Column> show = a.path("show").valueStream().map(m -> new Column(m.asString(), Measure.VALUE, null)).toList();
         Set<Column> columns = new LinkedHashSet<>(conditions.stream().map(Screener.Condition::column).toList());
         columns.addAll(show);
-        Screener.Result found = screener.screen(new Screener.Request(text(a, "objectType"), filters(a), conditions, List.copyOf(columns), sort,
+        Screener.Result found = reader.screen(new Screener.Request(text(a, "objectType"), filters(a), conditions, List.copyOf(columns), sort,
                 a.path("descending").asBoolean(true), Math.clamp(a.path("limit").asInt(20), 1, MAX_ROWS), 0));
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("totalCount", found.totalCount());
@@ -161,8 +158,8 @@ class ObservationToolset implements AgentToolset {
             throw invalid("Give up to " + MAX_OBJECTS + " objectIds and up to " + MAX_METRICS + " metrics");
         }
         int latest = Math.clamp(a.path("latest").asInt(1), 1, MAX_POINTS / (ids.size() * names.size()) + 1);
-        List<ObservationService.Compared> compared = observations.compare(ids, names, new Range(day(a, "from"), day(a, "to"), latest, frequency(a, "frequency"), null, null, false));
-        Map<UUID, String> labels = compared.stream().map(ObservationService.Compared::objectId).distinct().collect(Collectors.toMap(i -> i, i -> ObjectLabel.of(objects.get(i))));
+        List<ObservationService.Compared> compared = reader.compare(ids, names, new Range(day(a, "from"), day(a, "to"), latest, frequency(a, "frequency"), null, null, false));
+        Map<UUID, String> labels = compared.stream().map(ObservationService.Compared::objectId).distinct().collect(Collectors.toMap(i -> i, i -> ObjectLabel.of(reader.get(i))));
         List<Observation> all = compared.stream().flatMap(c -> c.values().stream()).toList();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("series", compared.stream().map(c -> Map.of("object", labels.get(c.objectId()), "objectId", c.objectId(), "metric", c.metric(),
@@ -173,13 +170,13 @@ class ObservationToolset implements AgentToolset {
     }
 
     private Object sources(JsonNode a) {
-        OntologyObject object = objects.get(id(a, "objectId"));
+        OntologyObject object = reader.get(id(a, "objectId"));
         String property = optionalText(a, "property"), metric = optionalText(a, "metric");
         if ((property == null) == (metric == null)) throw invalid("Give either property or metric");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("object", ObjectLabel.of(object));
         if (property != null) {
-            List<LineageService.Entry> changes = lineage.of(object.getId(), property).stream().limit(MAX_CHANGES).toList();
+            List<LineageService.Entry> changes = reader.lineage(object.getId(), property).stream().limit(MAX_CHANGES).toList();
             result.put("value", object.getProperties().path(property));
             result.put("changes", changes.stream().map(c -> {
                 Map<String, Object> view = new LinkedHashMap<>();
@@ -192,10 +189,10 @@ class ObservationToolset implements AgentToolset {
         }
         Instant end = day(a, "end");
         if (end == null) {
-            List<Observation> last = observations.compare(List.of(object.getId()), List.of(metric), Range.latest(1, null)).getFirst().values();
+            List<Observation> last = reader.compare(List.of(object.getId()), List.of(metric), Range.latest(1, null)).getFirst().values();
             if (!last.isEmpty()) end = last.getFirst().end();
         }
-        List<Observation> values = observations.read(object.getId(), metric, new Range(end, end, MAX_CHANGES, null, null, null, true));
+        List<Observation> values = reader.observations(object.getId(), metric, new Range(end, end, MAX_CHANGES, null, null, null, true));
         result.put("metric", metric);
         result.put("unit", metrics.get(metric).metric().unit());
         result.put("published", values.stream().map(v -> view(v, true)).toList());

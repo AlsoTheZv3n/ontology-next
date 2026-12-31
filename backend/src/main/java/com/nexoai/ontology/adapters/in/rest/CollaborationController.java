@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.collab.CollaborationService;
 import com.nexoai.ontology.core.collab.CollaborationService.Comment;
 import com.nexoai.ontology.core.collab.CollaborationService.SavedSearch;
@@ -35,18 +36,20 @@ public class CollaborationController {
     public record SearchRequest(@NotBlank @Size(max = 255) String name, @NotNull JsonNode query, boolean shared) {}
 
     private final CollaborationService service;
+    private final ObjectReader reader;
 
     @PostMapping("/objects/{objectId}/comments")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAuthority('comments:write')")
     public Comment comment(@PathVariable UUID objectId, @Valid @RequestBody CommentRequest r) {
+        reader.requireVisible(objectId);
         return service.comment(objectId, TenantContext.getCurrentUser(), r.content());
     }
 
     @GetMapping("/objects/{objectId}/comments")
     @PreAuthorize("hasAuthority('objects:read')")
     public List<Comment> comments(@PathVariable UUID objectId) {
-        return service.comments(objectId);
+        return reader.comments(objectId);
     }
 
     /** From now on the user is informed about new comments. */
@@ -54,6 +57,7 @@ public class CollaborationController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAuthority('objects:read')")
     public void watch(@PathVariable UUID objectId) {
+        reader.requireVisible(objectId);
         service.watch(objectId, TenantContext.getCurrentUser(), true);
     }
 
@@ -67,6 +71,7 @@ public class CollaborationController {
     @GetMapping("/objects/{objectId}/watchers")
     @PreAuthorize("hasAuthority('objects:read')")
     public List<String> watchers(@PathVariable UUID objectId) {
+        reader.requireVisible(objectId);
         return service.watchers(objectId);
     }
 

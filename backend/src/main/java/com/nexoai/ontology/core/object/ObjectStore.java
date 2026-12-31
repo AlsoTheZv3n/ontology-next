@@ -3,19 +3,24 @@ package com.nexoai.ontology.core.object;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.schema.LinkDefinition;
+import com.nexoai.ontology.core.vault.FieldVault;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.ObjectMapper;
 
 import java.time.OffsetDateTime;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Reads objects by key. Deleted objects are never returned; the id of an object that was merged
@@ -42,7 +47,7 @@ public class ObjectStore {
             """;
 
     private final JdbcTemplate jdbc;
-    private final ObjectMapper mapper;
+    private final FieldVault vault;
 
     public OntologyObject get(UUID id) {
         return find(id).orElseThrow(() -> OntologyException.notFound("Object", id));
@@ -75,23 +80,46 @@ public class ObjectStore {
         return found;
     }
 
+    /**
+     * Keeps objects from being merged and deleted until the end of the transaction, before something is attached to them. Without
+     * this, a merge at the same moment moves everything but the new part, which stays with an object that nobody sees.
+     *
+     * @return for each id the object that has it now, which is another one after a merge; nothing for those that no longer exist
+     */
+    public Map<UUID, UUID> hold(Collection<UUID> ids) {
+        Map<UUID, UUID> held = new HashMap<>();
+        ids.forEach(id -> held.put(id, id));
+        for (Set<UUID> open = new HashSet<>(ids); !open.isEmpty(); ) {
+            Map<UUID, UUID> moved = new HashMap<>();
+            // The lock that a foreign key takes as well. In one order, so that two writers do not wait for each other
+            jdbc.query("SELECT id, merged_into, deleted_at FROM ontology_objects WHERE id = ANY(?) ORDER BY id FOR KEY SHARE", rs -> {
+                if (rs.getObject(3) != null) moved.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+            }, (Object) open.toArray(UUID[]::new));
+            held.replaceAll((id, now) -> moved.containsKey(now) ? moved.get(now) : now);
+            open = moved.values().stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        }
+        held.values().removeIf(Objects::isNull);
+        return held;
+    }
+
     /** Finds an object by the id it has at a source. {@code dataSourceId} is null for ids given to the API. */
     public Optional<OntologyObject> byExternalId(UUID typeId, UUID dataSourceId, String externalId) {
         return jdbc.query(SELECT + FROM + """
                 JOIN object_sources s ON s.object_id = o.id
-                 WHERE o.deleted_at IS NULL AND s.object_type_id = ? AND s.external_id = ?
+                 WHERE o.deleted_at IS NULL AND s.object_type_id = ? AND s.external_id = ANY(?)
                    AND s.data_source_id IS NOT DISTINCT FROM ?::uuid
-                """, row(), typeId, externalId, dataSourceId).stream().findFirst();
+                """, row(), typeId, vault.externalIds(typeId, List.of(externalId)).stored(), dataSourceId).stream().findFirst();
     }
 
     /** Ids of active objects of a type by the value of their primary-key property. */
     Map<String, UUID> byPrimaryKeys(UUID typeId, Collection<String> keys) {
         Map<String, UUID> found = new LinkedHashMap<>();
         if (keys.isEmpty()) return found;
+        FieldVault.Lookup lookup = vault.primaryKeys(typeId, keys);
         jdbc.query("""
                 SELECT primary_key, id FROM ontology_objects
                  WHERE object_type_id = ? AND deleted_at IS NULL AND primary_key = ANY(?)
-                """, rs -> { found.put(rs.getString(1), rs.getObject(2, UUID.class)); }, typeId, keys.toArray(String[]::new));
+                """, rs -> { found.put(lookup.original(rs.getString(1)), rs.getObject(2, UUID.class)); }, typeId, lookup.stored());
         return found;
     }
 
@@ -99,9 +127,8 @@ public class ObjectStore {
     public List<OntologyObject> candidates(UUID typeId, UUID except, Collection<String> blockingKeys, int limit) {
         if (blockingKeys.isEmpty()) return List.of();
         return jdbc.query(SELECT + FROM + """
-                WHERE o.deleted_at IS NULL AND o.object_type_id = ? AND o.id <> ? AND o.blocking_keys && ?::text[]
-                LIMIT ?
-                """, row(), typeId, except, blockingKeys.toArray(String[]::new), limit);
+                WHERE o.deleted_at IS NULL AND o.id IN (SELECT system_objects_sharing_key(?, ?::text[], ?, ?))
+                """, row(), typeId, vault.blockingKeys(typeId, blockingKeys).stored(), except, limit);
     }
 
     /** Active objects of the same type that lead, over links of this type, to the same object as the given one. */
@@ -117,7 +144,7 @@ public class ObjectStore {
                 .id(rs.getObject("id", UUID.class))
                 .objectTypeId(rs.getObject("object_type_id", UUID.class))
                 .objectTypeName(rs.getString("type_name"))
-                .properties(mapper.readTree(rs.getString("properties")))
+                .properties(vault.read(rs.getString("properties")))
                 .version(rs.getLong("version"))
                 .schemaVersion(rs.getInt("schema_version"))
                 .createdAt(rs.getObject("created_at", OffsetDateTime.class).toInstant())
