@@ -63,7 +63,7 @@ Measured over HTTP with objects that have seven properties, six of them identify
 | Find one by its number | 11.8 / 14.2 ms | 8.3 / 10.3 ms |
 | Page of 100 | 12.0 / 13.8 ms | 13.7 / 17.7 ms |
 
-For single objects, the difference is smaller than the noise. Loading becomes about 30 % slower, and an encrypted value needs about 100 bytes more.
+The last but one row was measured again for encrypted values after the lookup by hash had been changed; the access log came later and is not included. For single objects, the difference is smaller than the noise. Loading becomes about 30 % slower, and an encrypted value needs about 100 bytes more.
 
 ## Alternatives
 
