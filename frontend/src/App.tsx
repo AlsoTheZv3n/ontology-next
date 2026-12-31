@@ -28,6 +28,7 @@ const Cohorts = lazy(() => import('@/pages/Cohorts'))
 const DataProfiles = lazy(() => import('@/pages/DataProfiles'))
 const Members = lazy(() => import('@/pages/Members'))
 const ApiKeys = lazy(() => import('@/pages/ApiKeys'))
+const Functions = lazy(() => import('@/pages/Functions'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const Privacy = lazy(() => import('@/pages/Privacy'))
 const Operations = lazy(() => import('@/pages/Operations'))
@@ -77,6 +78,7 @@ function SignedIn() {
             <Route path="/graph/:id" element={<Graph />} />
             <Route path="/screener" element={<Screener />} />
             <Route path="/cohorts" element={<Cohorts />} />
+            <Route path="/functions" element={<Functions />} />
             <Route path="/schema" element={<Schema />} />
             <Route path="/connectors" element={<Connectors />} />
             <Route path="/connectors/:id" element={<ConnectorPage />} />

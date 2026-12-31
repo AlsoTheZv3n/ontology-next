@@ -6,6 +6,7 @@ import com.nexoai.ontology.adapters.in.rest.dto.ObjectTypeResponse.PropertyTypeR
 import com.nexoai.ontology.core.domain.PropertyType;
 import com.nexoai.ontology.core.domain.Sensitivity;
 import com.nexoai.ontology.core.domain.ports.in.ManagePropertyTypeUseCase;
+import com.nexoai.ontology.core.functions.ComputedProperties;
 import com.nexoai.ontology.core.schema.LifecycleService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -23,6 +24,7 @@ public class PropertyTypeController {
 
     private final ManagePropertyTypeUseCase managePropertyUseCase;
     private final LifecycleService lifecycles;
+    private final ComputedProperties computed;
 
     @PostMapping
     @PreAuthorize("hasAuthority('schema:write')")
@@ -49,6 +51,7 @@ public class PropertyTypeController {
             @PathVariable UUID objectTypeId,
             @PathVariable UUID propertyId) {
         lifecycles.requireUnused(objectTypeId, propertyId);
+        computed.requireUnused(objectTypeId, propertyId);
         managePropertyUseCase.removeProperty(objectTypeId, propertyId);
         return ResponseEntity.noContent().build();
     }

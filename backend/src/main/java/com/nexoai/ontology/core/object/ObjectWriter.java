@@ -6,6 +6,8 @@ import com.nexoai.ontology.core.audit.AuditEventService;
 import com.nexoai.ontology.core.entityresolution.BlockingKeys;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.functions.ComputedProperties.Calculator;
+import com.nexoai.ontology.core.functions.ComputedProperties;
 import com.nexoai.ontology.core.jobs.JobQueue;
 import com.nexoai.ontology.core.lineage.LineageService.SourceType;
 import com.nexoai.ontology.core.medical.MedicalData;
@@ -96,18 +98,20 @@ public class ObjectWriter {
     private final AuditEventService audit;
     private final PlatformTransactionManager transactions;
     private final FieldVault vault;
+    private final ComputedProperties computed;
     private final JdbcTemplate jdbc;
     private final ObjectMapper mapper;
 
     public OntologyObject create(String typeName, JsonNode properties, ChangeSource source) {
         TypeDefinition type = schema.type(typeName);
         if (type.clinical()) medical.check(null);
-        PropertyValidator.Result result = checked(type, null, begin(type, properties));
+        Calculator formulas = computed.of(type);
+        PropertyValidator.Result result = checked(type, formulas, null, begin(type, properties));
         String key = primaryKey(type, result.properties());
         if (key != null && !store.byPrimaryKeys(type.id(), List.of(key)).isEmpty()) throw duplicateKey(type, key);
         limits.checkObjects(1);
         Instant now = now();
-        OntologyObject created = newObject(type, result.properties(), now);
+        OntologyObject created = newObject(type, formulas, result.properties(), now);
         persist(type, List.of(new Change(Operation.CREATE, null, created)), source, now);
         quarantine(type, created.getId(), result.unknown());
         return created;
@@ -121,7 +125,8 @@ public class ObjectWriter {
         checkVersion(current, expectedVersion);
         TypeDefinition type = schema.type(current.getObjectTypeId());
         if (type.clinical()) medical.check(null);
-        PropertyValidator.Result result = checked(type, (ObjectNode) current.getProperties(), change);
+        Calculator formulas = computed.of(type);
+        PropertyValidator.Result result = checked(type, formulas, (ObjectNode) current.getProperties(), change);
         quarantine(type, id, result.unknown());
         if (result.properties().equals(current.getProperties())) return current;
         Lifecycle.Transition step = transition(type, current.getProperties(), result.properties(), source);
@@ -134,7 +139,7 @@ public class ObjectWriter {
             if (holder != null && !holder.equals(current.getId())) throw duplicateKey(type, key);
         }
         Instant now = now();
-        OntologyObject updated = nextVersion(type, current, result.properties(), now);
+        OntologyObject updated = nextVersion(type, formulas, current, result.properties(), now);
         persist(type, List.of(new Change(Operation.UPDATE, current, updated)), source, now);
         return updated;
     }
@@ -235,6 +240,7 @@ public class ObjectWriter {
         Map<UUID, List<Statement>> others = survivorship.statements(kept);
         Statement own = survivorship.own(dataSourceId);
         Instant now = now();
+        Calculator formulas = computed.of(type);
         Map<UUID, Change> changes = new LinkedHashMap<>();
         for (Gone record : gone) {
             OntologyObject current = objects.get(record.objectId());
@@ -242,9 +248,9 @@ public class ObjectWriter {
             Change earlier = changes.get(current.getId());
             ObjectNode properties = (ObjectNode) (earlier == null ? current : earlier.after()).getProperties();
             JsonNode change = survivorship.withdraw(type, properties, record.properties(), own, others.getOrDefault(current.getId(), List.of()));
-            PropertyValidator.Result result = apply(type, properties, change, true);
+            PropertyValidator.Result result = apply(type, formulas, properties, change, true);
             if (!result.valid() || result.properties().equals(properties)) continue;   // a required value that nobody else has stays
-            changes.put(current.getId(), new Change(Operation.UPDATE, current, nextVersion(type, current, result.properties(), now)));
+            changes.put(current.getId(), new Change(Operation.UPDATE, current, nextVersion(type, formulas, current, result.properties(), now)));
         }
         persist(type, List.copyOf(changes.values()), source, now);
         return gone.size();
@@ -291,6 +297,7 @@ public class ObjectWriter {
         Map<UUID, List<Statement>> statements = survivorship.statements(objects.keySet());
         Statement own = survivorship.own(dataSourceId);
         FieldVault.Sealer sealer = vault.sealer(type.id());
+        Calculator formulas = computed.of(type);
 
         UUID[] ids = new UUID[records.size()];
         List<Rejection> rejected = new ArrayList<>();
@@ -334,14 +341,14 @@ public class ObjectWriter {
                     : row == null ? survivorship.contribute(type, (ObjectNode) current.getProperties(), state, own, statements.getOrDefault(current.getId(), List.of()))
                     : survivorship.change(type, row.properties(), state, own, statements.getOrDefault(current.getId(), List.of()).stream()
                             .filter(s -> !Objects.equals(s.dataSourceId(), dataSourceId)).toList());
-            PropertyValidator.Result result = apply(type,
+            PropertyValidator.Result result = apply(type, formulas,
                     current == null ? null : (ObjectNode) current.getProperties(), change, lenient);
             if (!result.valid()) {
                 rejected.add(new Rejection(i, record.externalId(), result.violations()));
                 continue;
             }
             if (current == null) {
-                OntologyObject created = newObject(type, result.properties(), now);
+                OntologyObject created = newObject(type, formulas, result.properties(), now);
                 changeOf.put(i, new Change(Operation.CREATE, null, created));
                 ids[i] = created.getId();
                 newSources.add(source(sealer, created.getId(), type, dataSourceId, record.externalId(), state, run));
@@ -358,7 +365,7 @@ public class ObjectWriter {
                     // Several records can lead to one object after a merge; they make one change
                     Integer earlier = changedIn.put(current.getId(), i);
                     OntologyObject base = earlier == null ? current : changeOf.remove(earlier).before();
-                    OntologyObject updated = nextVersion(type, base, result.properties(), now);
+                    OntologyObject updated = nextVersion(type, formulas, base, result.properties(), now);
                     changeOf.put(i, new Change(Operation.UPDATE, base, updated));
                     objects.put(current.getId(), updated);
                 }
@@ -498,7 +505,7 @@ public class ObjectWriter {
                 TenantContext.getCurrentUser(), now.atOffset(ZoneOffset.UTC), loserId);
         List<Change> changes = new ArrayList<>(List.of(new Change(Operation.DELETE, loser, null)));
         if (!combined.equals(winner.getProperties())) {
-            Change change = new Change(Operation.UPDATE, winner, nextVersion(type, winner, combined, now));
+            Change change = new Change(Operation.UPDATE, winner, nextVersion(type, computed.of(type), winner, combined, now));
             writeRows(type, List.of(change), now);
             changes.add(change);
         }
@@ -532,11 +539,28 @@ public class ObjectWriter {
         });
         if (!original.equals(winner.getProperties())) {
             TypeDefinition type = schema.type(winner.getObjectTypeId());
-            Change change = new Change(Operation.UPDATE, winner, nextVersion(type, winner, original, now));
+            Change change = new Change(Operation.UPDATE, winner, nextVersion(type, computed.of(type), winner, original, now));
             writeRows(type, List.of(change), now);
             changes.add(change);
         }
         recorder.objects(changes, source, now);
+    }
+
+    /**
+     * Calculates the computed properties of up to 200 objects again.
+     *
+     * @param after the last object that was done, or an id of zeros
+     * @return the last object that is done now; null if there are no more
+     */
+    public UUID recompute(UUID typeId, UUID after) {
+        List<UUID> ids = jdbc.queryForList("SELECT id FROM ontology_objects WHERE object_type_id = ? AND id > ? AND deleted_at IS NULL ORDER BY id LIMIT 200", UUID.class, typeId, after);
+        if (ids.isEmpty()) return null;
+        TypeDefinition type = schema.type(typeId);
+        Calculator formulas = computed.of(type);
+        Instant now = now();
+        persist(type, store.byIdsForUpdate(ids).values().stream().map(o -> new Change(Operation.UPDATE, o, nextVersion(type, formulas, o, (ObjectNode) o.getProperties(), now)))
+                .filter(c -> !c.after().getProperties().equals(c.before().getProperties())).toList(), ChangeSource.system("formula"), now);
+        return ids.getLast();
     }
 
     /** After the match rules of a type changed. The objects themselves stay as they are. */
@@ -659,14 +683,21 @@ public class ObjectWriter {
                         .map(name -> new Violation(name, "is not a property of " + type.name())).toList()));
     }
 
-    private PropertyValidator.Result checked(TypeDefinition type, ObjectNode current, JsonNode change) {
-        PropertyValidator.Result result = apply(type, current, change, false);
+    private PropertyValidator.Result checked(TypeDefinition type, Calculator formulas, ObjectNode current, JsonNode change) {
+        PropertyValidator.Result result = apply(type, formulas, current, change, false);
         if (!result.valid()) throw invalid(type.name(), result.violations());
         return result;
     }
 
-    private PropertyValidator.Result apply(TypeDefinition type, ObjectNode current, JsonNode change, boolean lenient) {
-        PropertyValidator.Result result = PropertyValidator.apply(type, current, change, lenient);
+    private PropertyValidator.Result apply(TypeDefinition type, Calculator formulas, ObjectNode current, JsonNode change, boolean lenient) {
+        List<String> refused = new ArrayList<>();
+        PropertyValidator.Result result = PropertyValidator.apply(type, current, formulas.without(change, current, refused), lenient);
+        // An export contains calculated values; whoever is lenient gets them calculated again
+        if (!refused.isEmpty() && !lenient) {
+            List<Violation> violations = new ArrayList<>(result.violations());
+            refused.forEach(name -> violations.add(new Violation(name, "is calculated by a formula")));
+            return new PropertyValidator.Result(result.properties(), result.unknown(), violations);
+        }
         return result.valid() ? new PropertyValidator.Result((ObjectNode) canonical(result.properties()),
                 result.unknown(), result.violations()) : result;
     }
@@ -697,15 +728,20 @@ public class ObjectWriter {
         }
     }
 
-    private static OntologyObject newObject(TypeDefinition type, ObjectNode properties, Instant now) {
-        return OntologyObject.builder().id(UUID.randomUUID()).objectTypeId(type.id()).objectTypeName(type.name())
-                .properties(properties).version(1).schemaVersion(type.schemaVersion())
+    private OntologyObject newObject(TypeDefinition type, Calculator formulas, ObjectNode properties, Instant now) {
+        UUID id = UUID.randomUUID();
+        return OntologyObject.builder().id(id).objectTypeId(type.id()).objectTypeName(type.name())
+                .properties(filled(formulas, properties, id)).version(1).schemaVersion(type.schemaVersion())
                 .createdAt(now).updatedAt(now).build();
     }
 
-    private static OntologyObject nextVersion(TypeDefinition type, OntologyObject current, ObjectNode properties, Instant now) {
-        return current.toBuilder().properties(properties).version(current.getVersion() + 1)
+    private OntologyObject nextVersion(TypeDefinition type, Calculator formulas, OntologyObject current, ObjectNode properties, Instant now) {
+        return current.toBuilder().properties(filled(formulas, properties, current.getId())).version(current.getVersion() + 1)
                 .schemaVersion(type.schemaVersion()).updatedAt(now).build();
+    }
+
+    private JsonNode filled(Calculator formulas, ObjectNode properties, UUID id) {
+        return formulas.active() ? canonical(formulas.fill(properties, id)) : properties;
     }
 
     static String primaryKey(TypeDefinition type, JsonNode properties) {

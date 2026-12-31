@@ -38,7 +38,7 @@ test('the menu shows only what the person may use', async () => {
   platform(c => c.path === '/graphql' ? { body: { data: { t0: { totalCount: 0 } } } } : undefined, ['schema:read', 'objects:read'])
   open('/')
   const menu = await screen.findByRole('navigation')
-  expect(within(menu).getAllByRole('link').map(l => l.textContent)).toEqual(['Overview', 'Objects', 'Screener', 'Schema', 'Settings'])
+  expect(within(menu).getAllByRole('link').map(l => l.textContent)).toEqual(['Overview', 'Objects', 'Screener', 'Schema', 'Functions', 'Settings'])
 })
 
 test('a token that has run out is renewed once for several requests', async () => {
@@ -289,6 +289,24 @@ test('a cohort is counted, and its definition stands next to the number', async 
   await screen.findByRole('link', { name: 'Muster' })
 })
 
+test('a function is tried out before it is saved', async () => {
+  const calls = platform(c => c.path === '/api/v1/functions/evaluate' ? { body: { value: 24.7, micros: 40 } } : undefined)
+  open('/functions')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'New function' }))
+  await user.type(screen.getByLabelText('Name'), 'bmi')
+  await user.type(screen.getByLabelText('Parameters, with commas'), 'weight, height')
+  await user.type(screen.getByLabelText('Formula'), 'round(weight / (height * height), 1)')
+  await user.type(screen.getByLabelText('weight'), '80')
+  await user.type(screen.getByLabelText('height'), '1.8')
+  await user.click(screen.getByRole('button', { name: 'Try it out' }))
+  expect((await screen.findByRole('status')).textContent).toBe('= 24.7')
+  expect(calls.find(c => c.path === '/api/v1/functions/evaluate')!.body).toEqual({ expression: 'round(weight / (height * height), 1)', input: { weight: 80, height: 1.8 } })
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.find(c => c.method === 'PUT')?.path).toBe('/api/v1/functions/bmi'))
+  expect(calls.find(c => c.method === 'PUT')!.body).toEqual({ description: null, parameters: ['weight', 'height'], expression: 'round(weight / (height * height), 1)' })
+})
+
 test('a page that fails says why', async () => {
   platform(c => c.path === '/api/v1/connectors' ? { status: 503, body: { detail: 'The database is being maintained' } } : undefined)
   open('/connectors')
@@ -306,7 +324,7 @@ test('every page opens', async () => {
     if (c.path.endsWith('/report')) return { status: 404, body: { detail: 'Report not found', code: 'NOT_FOUND' } }
   })
   for (const [path, title] of [['/actions', 'Approvals'], ['/connectors', 'Data sources'], ['/duplicates', 'Duplicates'], ['/quality', 'Data quality'], ['/workflows', 'Workflows'], ['/schema', 'Schema'], ['/screener', 'Screener'],
-    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/access-log', 'Access log'], ['/data-profiles', 'Data profiles'], ['/cohorts', 'Cohorts'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
+    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/access-log', 'Access log'], ['/data-profiles', 'Data profiles'], ['/cohorts', 'Cohorts'], ['/functions', 'Functions'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
     window.history.pushState({}, '', path)
     const view = render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: title }), path).toBeTruthy()

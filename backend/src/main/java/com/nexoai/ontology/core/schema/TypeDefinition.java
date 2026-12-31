@@ -20,9 +20,13 @@ public record TypeDefinition(UUID id, String name, String displayName, String de
                              UnknownProperties unknownProperties, int schemaVersion, List<Property> properties,
                              MatchRules matchRules, Lifecycle lifecycle) {
 
-    /** @param unit what a number counts, such as CHF, % or a UCUM code; may be null */
+    /**
+     * @param unit    what a number counts, such as CHF, % or a UCUM code; may be null
+     * @param formula calculates the value from the other properties; null if it is entered or delivered
+     */
     public record Property(String name, String displayName, PropertyDataType dataType, boolean primaryKey, boolean required,
-                           String defaultValue, List<String> enumValues, String description, String unit, Sensitivity sensitivity) {
+                           String defaultValue, List<String> enumValues, String description, String unit, Sensitivity sensitivity,
+                           String formula) {
         public Property {
             enumValues = enumValues == null ? List.of() : enumValues;
             sensitivity = sensitivity == null ? Sensitivity.NONE : sensitivity;

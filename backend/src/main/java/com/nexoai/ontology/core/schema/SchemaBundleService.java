@@ -12,6 +12,8 @@ import com.nexoai.ontology.core.domain.ports.in.RegisterObjectTypeUseCase.Proper
 import com.nexoai.ontology.core.domain.ports.in.RegisterObjectTypeUseCase.RegisterObjectTypeCommand;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
+import com.nexoai.ontology.core.functions.ComputedProperties;
+import com.nexoai.ontology.core.functions.FunctionService;
 import com.nexoai.ontology.core.observation.Metric;
 import com.nexoai.ontology.core.observation.MetricCatalog;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +45,8 @@ public class SchemaBundleService {
     private final MatchRuleService matchRules;
     private final LifecycleService lifecycles;
     private final MetricCatalog metrics;
+    private final FunctionService functions;
+    private final ComputedProperties computed;
 
     @Transactional(readOnly = true)
     public SchemaBundle export() {
@@ -62,7 +66,14 @@ public class SchemaBundleService {
         schema.types().stream().filter(t -> t.matchRules() != null).forEach(t -> rules.put(t.name(), t.matchRules()));
         Map<String, Lifecycle> states = new TreeMap<>();
         schema.types().stream().filter(t -> t.lifecycle() != null).forEach(t -> states.put(t.name(), t.lifecycle()));
-        return new SchemaBundle(types, links, rules, metrics.all().stream().map(MetricCatalog.Entry::metric).toList(), states);
+        return new SchemaBundle(types, links, rules, metrics.all().stream().map(MetricCatalog.Entry::metric).toList(), states,
+                functions.all().stream().map(f -> new SchemaBundle.Function(f.name(), f.description(), f.parameters(), f.expression())).toList(), formulas());
+    }
+
+    private Map<String, Map<String, String>> formulas() {
+        Map<String, Map<String, String>> formulas = new TreeMap<>();
+        computed.all().forEach(c -> formulas.computeIfAbsent(c.objectType(), t -> new TreeMap<>()).put(c.property(), c.formula()));
+        return formulas;
     }
 
     /**
@@ -136,6 +147,17 @@ public class SchemaBundleService {
         bundle.lifecycles().forEach((name, lifecycle) -> {
             if (schema.type(name).lifecycle() == null) lifecycles.set(id(existing, name), lifecycle);
         });
+        List<String> functionNames = functions.all().stream().map(FunctionService.Function::name).toList();
+        for (SchemaBundle.Function f : bundle.functions()) {
+            if (functionNames.contains(f.name())) continue;
+            functions.save(f.name(), f.description(), f.parameters(), f.expression());
+            created.add(f.name() + "()");
+        }
+        bundle.formulas().forEach((name, byProperty) -> byProperty.forEach((property, formula) -> {
+            if (schema.type(name).requireProperty(property).formula() == null) {
+                computed.set(id(existing, name), queryTypes.getObjectType(id(existing, name)).getProperties().stream().filter(p -> p.getApiName().equals(property)).findFirst().orElseThrow().getId(), formula);
+            }
+        }));
         return new Installation(created);
     }
 

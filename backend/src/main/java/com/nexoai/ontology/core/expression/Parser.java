@@ -4,6 +4,7 @@ import com.nexoai.ontology.core.expression.Expression.Arithmetic;
 import com.nexoai.ontology.core.expression.Expression.Call;
 import com.nexoai.ontology.core.expression.Expression.Compare;
 import com.nexoai.ontology.core.expression.Expression.Conditional;
+import com.nexoai.ontology.core.expression.Expression.CustomCall;
 import com.nexoai.ontology.core.expression.Expression.Literal;
 import com.nexoai.ontology.core.expression.Expression.Logic;
 import com.nexoai.ontology.core.expression.Expression.Node;
@@ -12,7 +13,11 @@ import com.nexoai.ontology.core.expression.Expression.Path;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 import static com.nexoai.ontology.core.expression.Expression.JSON;
 
@@ -28,8 +33,20 @@ final class Parser {
     private int position;
     private int depth;
 
-    Parser(String text) {
+    private final Map<String, Expression.Custom> custom;
+    private final Set<String> fields = new LinkedHashSet<>(), functions = new LinkedHashSet<>();
+
+    Parser(String text, Map<String, Expression.Custom> custom) {
         this.text = text;
+        this.custom = custom;
+    }
+
+    Set<String> fields() {
+        return Set.copyOf(fields);
+    }
+
+    Set<String> functions() {
+        return Set.copyOf(functions);
     }
 
     Node parse() {
@@ -155,21 +172,33 @@ final class Parser {
                 break;
             }
         }
+        fields.add(!parts.isEmpty() && parts.getFirst() instanceof String field ? field : Expression.WHOLE_DOCUMENT);
         return new Path(List.copyOf(parts));
     }
 
     private Node call(String name, int start) {
         Functions.Definition definition = Functions.ALL.get(name);
-        if (definition == null) {
+        Expression.Custom own = custom.get(name);
+        if (definition == null && own == null) {
             position = start;
-            throw error("There is no function " + name + ". Available are " + String.join(", ", Functions.ALL.keySet()));
+            Set<String> available = new TreeSet<>(Functions.ALL.keySet());
+            available.addAll(custom.keySet());
+            throw error("There is no function " + name + ". Available are " + String.join(", ", available));
         }
+        functions.add(name);
         List<Node> arguments = new ArrayList<>();
         if (!accept(")")) {
             do {
                 arguments.add(conditional());
             } while (accept(","));
             expect(")");
+        }
+        if (definition == null) {
+            if (arguments.size() != own.parameters().size()) {
+                position = start;
+                throw error(name + "() takes " + (own.parameters().isEmpty() ? "nothing" : String.join(", ", own.parameters())));
+            }
+            return new CustomCall(own, List.copyOf(arguments));
         }
         if (arguments.size() < definition.min() || arguments.size() > definition.max()) {
             position = start;

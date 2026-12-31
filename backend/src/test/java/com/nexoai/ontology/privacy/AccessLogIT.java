@@ -74,7 +74,7 @@ class AccessLogIT extends HospitalTest {
         administration.removeAll(reads.keySet());
         administration.removeAll(others);
         assertThat(administration).as("read data of objects through ObjectReader and test it here, or say above why there is none").allMatch(path ->
-                path.matches("GET /api/(admin|auth|platform)/.*|GET /api/v1/(access-log.*|api-keys|audit.*|billing.*|cohorts.*|connections.*|connector.*|dashboards.*|data-profiles|embeddings/model|invitations|jobs/dead|me.*|notifications.*"
+                path.matches("GET /api/(admin|auth|platform)/.*|GET /api/v1/(access-log.*|api-keys|audit.*|billing.*|cohorts.*|computed-properties|connections.*|connector.*|dashboards.*|data-profiles|embeddings/model|functions.*|invitations|jobs/dead|me.*|notifications.*"
                         + "|objects/\\{objectId}/watchers|privacy/keys|quality.*|saved-searches|settings.*|system.*|templates/\\{id}|tenant|users.*|workflows|workflows/\\{id})|GET .*oauth.*"));
 
         Set<String> silent = new TreeSet<>();

@@ -210,7 +210,7 @@ public class OntologyRegistryService implements
                 throw new OntologyException(ErrorCode.CONFLICT, "Property '" + p.getApiName() + "' already exists");
             }
             all.add(new TypeDefinition.Property(p.getApiName(), p.getDisplayName(), p.getDataType(), false, p.isRequired(), p.getDefaultValue(),
-                    p.getEnumValues(), p.getDescription(), p.getUnit(), p.getSensitivity()));
+                    p.getEnumValues(), p.getDescription(), p.getUnit(), p.getSensitivity(), null));
         }
         return all;
     }

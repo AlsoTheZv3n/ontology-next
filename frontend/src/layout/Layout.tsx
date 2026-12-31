@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Bell, Boxes, Cable, CheckSquare, ClipboardCheck, Copy, Database, GitFork, KeyRound, LayoutDashboard, LogOut, MessageSquare, ScanEye, ScrollText, Search, Settings, ShieldHalf, Users, UsersRound, UserX, Workflow, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, Boxes, Cable, CheckSquare, ClipboardCheck, Copy, Database, GitFork, KeyRound, LayoutDashboard, LogOut, MessageSquare, ScanEye, ScrollText, Search, Settings, ShieldHalf, Sigma, Users, UsersRound, UserX, Workflow, Wrench, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import { api, signOut } from '@/lib/http'
@@ -12,7 +12,7 @@ import { DataAccess } from './DataAccess'
 const NAVIGATION: { title: string; items: [string, string, LucideIcon, string | null][] }[] = [
   { title: 'Data', items: [['/', 'Overview', LayoutDashboard, null], ['/browse', 'Objects', Boxes, 'objects:read'], ['/screener', 'Screener', Search, 'objects:read'], ['/cohorts', 'Cohorts', UsersRound, 'cohorts:run'], ['/agent', 'Agent', MessageSquare, 'agent:use']] },
   { title: 'Manage', items: [['/actions', 'Approvals', CheckSquare, 'actions:read'], ['/connectors', 'Data sources', Cable, 'connectors:read'], ['/duplicates', 'Duplicates', Copy, 'quality:read'],
-    ['/quality', 'Data quality', ClipboardCheck, 'quality:read'], ['/workflows', 'Workflows', Workflow, 'workflows:read'], ['/schema', 'Schema', Database, 'schema:read']] },
+    ['/quality', 'Data quality', ClipboardCheck, 'quality:read'], ['/workflows', 'Workflows', Workflow, 'workflows:read'], ['/schema', 'Schema', Database, 'schema:read'], ['/functions', 'Functions', Sigma, 'schema:read']] },
   { title: 'Workspace', items: [['/members', 'Members', Users, 'users:manage'], ['/api-keys', 'API keys', KeyRound, 'api-keys:manage'], ['/data-profiles', 'Data profiles', ShieldHalf, 'privacy:manage'],
     ['/audit', 'Audit trail', ScrollText, 'audit:read'], ['/access-log', 'Access log', ScanEye, 'access-log:read'], ['/privacy', 'Privacy', UserX, 'privacy:manage'], ['/operations', 'Operations', Wrench, 'workflows:manage'], ['/settings', 'Settings', Settings, null]] },
 ]

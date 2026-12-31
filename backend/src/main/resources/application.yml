@@ -124,6 +124,9 @@ nexo:
   access-log:
     # How long it is kept who read data about people, see docs/access-log.md
     retention-days: ${ACCESS_LOG_RETENTION_DAYS:1095}
+  functions:
+    # How long the record of executed formulas is kept, see docs/functions.md
+    log-retention: ${FUNCTION_LOG_RETENTION:30d}
   agent:
     # After this time without a message, a conversation forgets whom its placeholders stand for, see docs/language-models.md
     placeholder-retention: ${AGENT_PLACEHOLDER_RETENTION:24h}

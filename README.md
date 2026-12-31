@@ -79,6 +79,7 @@ mutation {
 | **Cohorts** | [Counts patients by criteria](docs/cohorts.md): diagnoses, medications, values, age and sex |
 | **Search** | Filters, meaning, neighbours in the graph, and earlier states of an object |
 | **Agent** | Answers with the tools of the platform. Changes are proposals that a person confirms. [External models](docs/language-models.md) do not learn whom the data is about |
+| **Functions** | [Formulas under a name and computed properties](docs/functions.md), without a way out of their input |
 | **Workflows and approvals** | [What happens by itself](docs/workflows.md), actions that need a second person, and [states](docs/lifecycle.md) that objects go through |
 | **Access** | [Roles, API keys and permissions](docs/permissions.md); the database itself [keeps workspaces apart](docs/adr/0001-tenant-isolation.md) |
 | **Privacy** | Identifying values are [encrypted](docs/adr/0006-field-encryption.md), and an [access log](docs/access-log.md) shows who read them. [Data profiles](docs/adr/0007-data-profiles.md) hide fields or objects from some people. [Erasure of a person](docs/privacy.md), [export](docs/export.md) and an audit trail. Clinical data is refused unless [conditions are met](docs/adr/0005-medical-data.md) |

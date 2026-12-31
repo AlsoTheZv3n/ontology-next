@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus } from 'lucide-react'
 import { useState } from 'react'
 import { api } from '@/lib/http'
-import { useLinkTypes, useMetrics, useObjectTypes } from '@/lib/schema'
+import { useComputed, useLinkTypes, useMetrics, useObjectTypes } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import type { Json, Lifecycle, ObjectType } from '@/lib/types'
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Page, Select, Table, Tabs, Textarea } from '@/ui'
@@ -57,14 +57,23 @@ function TypeCard({ type, write }: { type: ObjectType; write: boolean }) {
   const remove = useSchemaChange((id: string) => api(`/api/v1/ontology/object-types/${type.id}/properties/${id}`, { method: 'DELETE' }))
   const retire = useSchemaChange(() => api(`/api/v1/ontology/object-types/${type.id}`, { method: 'DELETE' }))
   const protect = useSchemaChange((p: { id: string; sensitivity: string }) => api(`/api/v1/ontology/object-types/${type.id}/properties/${p.id}/sensitivity`, { method: 'PUT', body: { sensitivity: p.sensitivity } }))
+  const computed = useComputed()
+  const formulas = new Map(computed.data?.map(c => [c.propertyId, c.formula]))
+  const [calculating, setCalculating] = useState<{ id: string; displayName: string } | null>(null)
+  const calculate = useSchemaChange((p: { id: string; formula: string }) => api(`/api/v1/ontology/object-types/${type.id}/properties/${p.id}/formula`, { method: 'PUT', body: { formula: p.formula.trim() || null } }), () => setCalculating(null))
   return (
     <Card title={<>{type.displayName} <span className="font-mono text-xs font-normal text-on-surface-dim">{type.apiName}</span></>} padded={false} actions={write && <Button kind="danger" onClick={() => { if (confirm(`Retire ${type.displayName}? Its objects stay, but no new ones can be added.`)) retire.mutate(undefined) }}>Retire</Button>}>
       {type.description && <p className="px-5 pt-4 text-sm text-on-surface-dim">{type.description}</p>}
       <Table head={['Property', 'Name in the API', 'Type', '', '']}>{type.properties.map(p => (
-        <tr key={p.id}><td title={p.description ?? undefined}>{p.displayName}</td><td className="font-mono text-xs">{p.apiName}</td><td>{words(p.dataType)}{p.unit && `, ${p.unit}`}{p.enumValues && p.enumValues.length > 0 && <p className="max-w-xs text-xs text-on-surface-dim">{p.enumValues.join(', ')}</p>}</td>
+        <tr key={p.id}><td title={p.description ?? undefined}>{p.displayName}</td><td className="font-mono text-xs">{p.apiName}</td><td>{words(p.dataType)}{p.unit && `, ${p.unit}`}{p.enumValues && p.enumValues.length > 0 && <p className="max-w-xs text-xs text-on-surface-dim">{p.enumValues.join(', ')}</p>}{formulas.has(p.id) && <p className="max-w-xs break-words font-mono text-xs text-on-surface-dim">= {formulas.get(p.id)}</p>}</td>
           <td className="space-x-1">{p.isPrimaryKey && <Badge tone="info">identifies</Badge>}{p.isRequired && <Badge>required</Badge>}{write ? <Select aria-label={`Protection of ${p.displayName}`} className="w-auto py-1 text-xs" value={p.sensitivity} disabled={protect.isPending} onChange={e => protect.mutate({ id: p.id, sensitivity: e.target.value })}>
             {SENSITIVITIES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select> : p.sensitivity !== 'NONE' && <Badge tone="warn">{words(p.sensitivity)}</Badge>}</td>
-          <td className="text-right">{write && <Button kind="ghost" onClick={() => { if (confirm(`Remove ${p.displayName}?`)) remove.mutate(p.id) }}>Remove</Button>}</td></tr>))}</Table>
+          <td className="whitespace-nowrap text-right">{write && <>{!p.isRequired && !p.isPrimaryKey && <Button kind="ghost" aria-label={`Formula of ${p.displayName}`} onClick={() => setCalculating(p)}>Formula</Button>}
+            <Button kind="ghost" onClick={() => { if (confirm(`Remove ${p.displayName}?`)) remove.mutate(p.id) }}>Remove</Button></>}</td></tr>))}</Table>
+      {calculating && <Dialog title={`Calculate ${calculating.displayName}`} onClose={() => setCalculating(null)} footer={<><Button onClick={() => setCalculating(null)}>Cancel</Button><Button kind="primary" type="submit" form="formula" disabled={calculate.isPending}>Save</Button></>}>
+        <form id="formula" onSubmit={e => { e.preventDefault(); calculate.mutate({ id: calculating.id, formula: String(new FormData(e.currentTarget).get('formula')) }) }}>
+          <Field label="Formula" hint="Reads other properties by their names in the API, such as revenue - costs. Leave it empty to enter the value by hand."><Textarea name="formula" rows={3} spellCheck={false} className="font-mono text-xs" defaultValue={formulas.get(calculating.id) ?? ''} /></Field></form>
+        <ErrorBox error={calculate.error} /></Dialog>}
       <div className="space-y-3 border-t border-outline-variant/20 p-5"><ErrorBox error={add.error ?? remove.error ?? retire.error ?? protect.error} />
         {write && <form onSubmit={e => { e.preventDefault(); add.mutate(new FormData(e.currentTarget)) }}><PropertyFields /><Button type="submit" className="mt-3" disabled={add.isPending}>Add property</Button></form>}</div>
     </Card>
