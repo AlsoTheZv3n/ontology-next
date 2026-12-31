@@ -3,6 +3,7 @@ package com.nexoai.ontology.support;
 import com.icegreen.greenmail.util.GreenMail;
 import com.icegreen.greenmail.util.ServerSetup;
 import com.nexoai.ontology.core.security.Role;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +37,8 @@ public abstract class IntegrationTest {
             .withDatabaseName("nexo_test")
             .withUsername("nexo_owner")
             .withPassword("owner")
+            // Nobody needs the data after a crash, and the tests do not depend on how fast the disk is
+            .withCommand("postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off")
             .withInitScript("postgres-init.sql");
 
     protected static final Network NETWORK = Network.newNetwork();
@@ -86,6 +89,12 @@ public abstract class IntegrationTest {
     void createClient() {
         ownerJdbc.update("UPDATE plans SET max_requests_per_minute = 1000000");
         anonymous = new Api("http://localhost:" + port, null, mapper);
+    }
+
+    /** What a test leaves in the queue would keep the next ones waiting. */
+    @AfterEach
+    void dropPendingJobs() {
+        ownerJdbc.update("DELETE FROM jobs WHERE status = 'PENDING'");
     }
 
     /** A tenant with one owner, and a client that is logged in as this owner. */

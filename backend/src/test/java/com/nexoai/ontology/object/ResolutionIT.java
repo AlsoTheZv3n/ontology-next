@@ -13,12 +13,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class ResolutionIT extends IntegrationTest {
 
+    private TestTenant tenant;
     private Workspace w;
     private String a, b, order;
 
     @BeforeEach
     void twoCustomersThatAreOne() {
-        w = new Workspace(newTenant().api());
+        tenant = newTenant();
+        w = new Workspace(tenant.api());
         String customer = w.type("Customer", "name:STRING", "email:STRING", "phone:STRING", "city:STRING");
         String orders = w.type("Order", "no:STRING");
         w.linkType("placed", customer, orders, "ONE_TO_MANY");
@@ -70,7 +72,7 @@ class ResolutionIT extends IntegrationTest {
         String pair = theOnlyPair();
         w.api().post("/api/v1/resolution/" + pair + "/reject", null).expect(200);
         assertThat(w.api().post("/api/v1/resolution/scan?objectType=Customer", null).expect(202).json().path("objects").asInt()).isEqualTo(3);
-        eventually(() -> ownerJdbc.queryForObject("SELECT count(*) FROM jobs WHERE type = 'RESOLVE'", Long.class) == 0);
+        eventually(() -> ownerJdbc.queryForObject("SELECT count(*) FROM jobs WHERE tenant_id = ? AND type = 'RESOLVE'", Long.class, tenant.id()) == 0);
         assertThat(pending().size()).isZero();
         w.api().post("/api/v1/resolution/" + pair + "/approve", null).expect(409);
     }
