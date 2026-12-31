@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp package -Dmaven.test.skip=tr
  && java -Djarmode=tools -jar target/*.jar extract --layers --launcher --destination /layers
 
 # The embedding model, from the revision that EmbeddingModelFiles names
-FROM alpine:3.22 AS model
+FROM alpine:3.25 AS model
 ARG MODEL_URL=https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41
 WORKDIR /model
 RUN wget -q -O model.onnx "$MODEL_URL/onnx/model.onnx" \
