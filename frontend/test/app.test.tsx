@@ -272,6 +272,7 @@ test('every page opens', async () => {
     if (c.path === '/graphql') return { body: { data: { getPendingActions: [], getActionLog: [], searchObjects: { items: [], totalCount: 0, hasNextPage: false, cursor: null }, t0: { totalCount: 0 } } } }
     if (c.path === '/api/v1/tenant') return { body: { tenant: { name: 'Acme', slug: 'acme', plan: 'PRO', maxObjectTypes: 50, maxObjects: 1000, maxConnectors: 10 }, usage: { objectTypes: 1, objects: 2, connectors: 0, users: 1 } } }
     if (c.path === '/api/v1/settings/medical-data') return { body: { policy: 'BLOCKED' } }
+    if (c.path === '/api/v1/settings/language-models') return { body: { allowed: ['local'], inUse: null, configured: [], namesHidden: false } }
     if (c.path === '/api/v1/notifications/settings') return { body: { language: 'en', channels: [], available: ['SLACK'] } }
     if (c.path === '/api/v1/billing/usage') return { body: { events: { AGENT_CALL: 3 } } }
     if (c.path.endsWith('/report')) return { status: 404, body: { detail: 'Report not found', code: 'NOT_FOUND' } }

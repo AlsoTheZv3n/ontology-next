@@ -26,6 +26,8 @@ look at the preview first.
 The erasure itself is logged with a keyed hash of the identifiers, the time, the person who ran it and
 the number of affected records, but without any of the erased data.
 
+The [access log](access-log.md) stays as it is. It holds ids of objects and who read them, but no values.
+
 **Not covered**, because the application cannot reach it:
 
 - backups of the database, until they expire
@@ -47,5 +49,6 @@ is stored where.
 
 ## Where data goes
 
-Embeddings are computed inside the application. Nothing leaves the server unless a language model
+Embeddings are computed inside the application. [Language models](language-models.md) describes what a language model receives, and how to keep data
+away from external ones. Nothing leaves the server unless a language model
 provider, a connector, a webhook or a notification channel is configured.

@@ -2,8 +2,8 @@ package com.nexoai.ontology.core.llm;
 
 import java.util.List;
 
-/** A language model behind an HTTP API. */
-public interface LlmProvider {
+/** A language model behind an HTTP API. Used only through {@link LlmGateway}, which decides what may be sent to it. */
+interface LlmProvider {
 
     String name();
 

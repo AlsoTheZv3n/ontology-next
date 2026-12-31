@@ -139,7 +139,10 @@ public final class Access {
     // Values -------------------------------------------------------------------------------------------
 
     public OntologyObject show(OntologyObject object) {
-        if (rules == null) return object;
+        if (rules == null) {
+            AccessChannel.seen(object.getObjectTypeId(), object.getProperties());
+            return object;
+        }
         JsonNode shown = show(object.getObjectTypeId(), object.getProperties());
         return object.toBuilder().properties(shown).masked(masked(object.getObjectTypeId(), object.getProperties(), shown)).build();
     }
@@ -152,6 +155,12 @@ public final class Access {
 
     /** The properties without those that are hidden, and with pseudonyms in place of values that recognise somebody. */
     public JsonNode show(UUID typeId, JsonNode properties) {
+        JsonNode shown = visible(typeId, properties);
+        if (shown != null) AccessChannel.seen(typeId, shown);
+        return shown;
+    }
+
+    private JsonNode visible(UUID typeId, JsonNode properties) {
         if (rules == null || !(properties instanceof ObjectNode given)) return properties;
         TypeDefinition type = types.get(typeId);
         ObjectNode shown = given.objectNode();

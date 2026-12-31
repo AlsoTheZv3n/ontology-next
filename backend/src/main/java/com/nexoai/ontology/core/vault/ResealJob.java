@@ -112,6 +112,7 @@ public class ResealJob implements JobHandler {
                 .plus(properties("action_log", "(SELECT a.target_object_type_id FROM action_types a WHERE a.id = x.action_type_id)", List.of("params", "before_state", "after_state"), of))
                 .plus(sources(of)).plus(pendingLinks(of)).plus(merges(of)).plus(lineage(of))
                 .plus(texts("agent_messages", "bigint", List.of("content"), List.of("tool_calls")))
+                .plus(texts("agent_sessions", "uuid", List.of("pseudonyms"), List.of()))
                 .plus(texts("agent_audit_log", "uuid", List.of("user_message", "agent_response"), List.of("tool_calls")))
                 .plus(texts("rejected_records", "uuid", List.of("external_id"), List.of("record")))
                 .plus(texts("cdc_dead_letter_queue", "uuid", List.of(), List.of("event_data")));

@@ -36,7 +36,7 @@ The organisation that enters the data decides about its use and is the **control
 is a **processor** and needs a contract. Before the first real patient, the controller
 
 - makes a data protection impact assessment,
-- decides on the place of hosting; the platform itself sends nothing abroad (see [privacy](../privacy.md)),
+- decides on the place of hosting, and on the [language models](../language-models.md) that may receive data,
 - sets retention periods for objects, history and the access log,
 - names who receives reports of a breach, and tests that process once.
 

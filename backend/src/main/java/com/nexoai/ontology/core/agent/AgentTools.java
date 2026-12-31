@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 
 /** All tools of the agent, limited to what the user on whose behalf it acts may do. */
 @Component
@@ -33,10 +34,11 @@ class AgentTools {
         return tools.values().stream().filter(t -> CurrentUser.has(t.permission())).map(AgentTool::definition).toList();
     }
 
-    Object run(String name, JsonNode arguments, UUID sessionId) {
+    /** @param seen receives the type and the properties of every object that the tool reads */
+    Object run(String name, JsonNode arguments, UUID sessionId, BiConsumer<UUID, JsonNode> seen) {
         AgentTool tool = tools.get(name);
         if (tool == null) throw new OntologyException(ErrorCode.NOT_FOUND, "There is no tool " + name);
         CurrentUser.requirePermission(tool.permission());
-        return AccessChannel.asAgent(sessionId, () -> tool.function().run(arguments, sessionId));
+        return AccessChannel.asAgent(sessionId, seen, () -> tool.function().run(arguments, sessionId));
     }
 }

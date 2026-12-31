@@ -259,6 +259,7 @@ public class GdprErasureService {
         String[] patterns = likePatterns(identifiers);
         records.put("agentMessages", eraseEncrypted(identifiers, "agent_messages", "bigint", List.of("content", "tool_calls"),
                 "UPDATE agent_messages SET content = '[erased]', tool_calls = '[]'"));
+        records.put("agentPlaceholders", eraseEncrypted(identifiers, "agent_sessions", "uuid", List.of("pseudonyms"), "UPDATE agent_sessions SET pseudonyms = NULL"));
         records.put("agentAuditEntries", eraseEncrypted(identifiers, "agent_audit_log", "uuid", List.of("user_message", "agent_response", "tool_calls"),
                 "UPDATE agent_audit_log SET user_message = '[erased]', agent_response = '[erased]', tool_calls = '[]'"));
         records.put("comments", jdbc.update("UPDATE object_comments SET content = '[erased]', mentions = '[]'"

@@ -288,7 +288,6 @@ public class ObjectReader {
         requireMetrics(access, type.id(), used);
         log.search(access, "screen", type.id(), result.rows().stream().map(Screener.Row::id).toList(), result.totalCount(),
                 String.join(", ", used) + (request.filters() == null || request.filters().isEmpty() ? "" : " where " + criteria(request.filters())));
-        if (access.full()) return result;
         return new Screener.Result(result.columns(), result.rows().stream().map(r -> {
             JsonNode properties = access.show(type.id(), r.properties());
             return new Screener.Row(r.id(), ObjectLabel.of(properties, type.name()), properties, r.cells());
