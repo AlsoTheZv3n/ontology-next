@@ -11,12 +11,17 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 
 import static com.nexoai.ontology.support.Workspace.eventually;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -209,5 +214,30 @@ class BatchIT extends ConnectorTest {
                 .POST(HttpRequest.BodyPublishers.ofString(lines)).build(), HttpResponse.BodyHandlers.ofString());
         assertThat(response.statusCode()).as(response.body()).isEqualTo(expected);
         return response.body();
+    }
+
+    /** The merge is played by a transaction that stops in the middle, so that both writers have looked up the object before it is gone. */
+    @Test
+    void what_arrives_during_a_merge_goes_to_the_object_that_remains() throws Exception {
+        tenant.api().post("/api/v1/metrics", Map.of("apiName", "rating", "displayName", "Rating", "objectType", "Company")).expect(201);
+        send(Map.of(), item("Company", "c1", Map.of("name", "Acme"), List.of()), item("Company", "c2", Map.of("name", "Globex"), List.of()));
+        Function<String, UUID> id = name -> UUID.fromString(w.search("Company", "filter: [{property: \"name\", operator: EQUALS, value: \"" + name + "\"}]").at("/items/0/id").asString());
+        UUID loser = id.apply("Acme"), winner = id.apply("Globex");
+        CompletableFuture<Api.Response> value, officer;
+        try (Connection merge = DriverManager.getConnection(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()); Statement sql = merge.createStatement()) {
+            merge.setAutoCommit(false);
+            sql.execute("SELECT 1 FROM ontology_objects WHERE id IN ('" + loser + "', '" + winner + "') ORDER BY id FOR UPDATE");
+            value = CompletableFuture.supplyAsync(() -> tenant.api().post("/api/v1/observations/batch", Map.of("source", "edgar", "items",
+                    List.of(Map.of("objectType", "Company", "externalId", "c1", "metric", "rating", "end", "2026-01-01", "value", 5)))));
+            officer = CompletableFuture.supplyAsync(() -> tenant.api().post("/api/v1/objects/batch", Map.of("source", "edgar", "items",
+                    List.of(item("Person", "p1", Map.of("name", "Ann"), List.of(officer("c1", "CEO")))))));
+            eventually(() -> ownerJdbc.queryForObject("SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted", Integer.class) >= 2);
+            sql.execute("UPDATE ontology_objects SET deleted_at = now(), merged_into = '" + winner + "', merged_at = now() WHERE id = '" + loser + "'");
+            merge.commit();
+        }
+        value.join().expect(200);
+        officer.join().expect(200);
+        assertThat(tenant.api().get("/api/v1/objects/" + winner + "/observations?metric=rating").expect(200).json().at("/values/0/value").asInt()).isEqualTo(5);
+        assertThat(ownerJdbc.queryForList("SELECT target_id FROM object_links WHERE tenant_id = ?", UUID.class, tenant.id())).containsExactly(winner);
     }
 }

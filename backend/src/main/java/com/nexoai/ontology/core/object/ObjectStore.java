@@ -11,11 +11,16 @@ import org.springframework.stereotype.Repository;
 
 import java.time.OffsetDateTime;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Reads objects by key. Deleted objects are never returned; the id of an object that was merged
@@ -73,6 +78,28 @@ public class ObjectStore {
         jdbc.query(SELECT + FROM + "WHERE o.deleted_at IS NULL AND o.id = ANY(?)" + suffix, row(),
                 (Object) ids.toArray(UUID[]::new)).forEach(o -> found.put(o.getId(), o));
         return found;
+    }
+
+    /**
+     * Keeps objects from being merged and deleted until the end of the transaction, before something is attached to them. Without
+     * this, a merge at the same moment moves everything but the new part, which stays with an object that nobody sees.
+     *
+     * @return for each id the object that has it now, which is another one after a merge; nothing for those that no longer exist
+     */
+    public Map<UUID, UUID> hold(Collection<UUID> ids) {
+        Map<UUID, UUID> held = new HashMap<>();
+        ids.forEach(id -> held.put(id, id));
+        for (Set<UUID> open = new HashSet<>(ids); !open.isEmpty(); ) {
+            Map<UUID, UUID> moved = new HashMap<>();
+            // The lock that a foreign key takes as well. In one order, so that two writers do not wait for each other
+            jdbc.query("SELECT id, merged_into, deleted_at FROM ontology_objects WHERE id = ANY(?) ORDER BY id FOR KEY SHARE", rs -> {
+                if (rs.getObject(3) != null) moved.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class));
+            }, (Object) open.toArray(UUID[]::new));
+            held.replaceAll((id, now) -> moved.containsKey(now) ? moved.get(now) : now);
+            open = moved.values().stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        }
+        held.values().removeIf(Objects::isNull);
+        return held;
     }
 
     /** Finds an object by the id it has at a source. {@code dataSourceId} is null for ids given to the API. */

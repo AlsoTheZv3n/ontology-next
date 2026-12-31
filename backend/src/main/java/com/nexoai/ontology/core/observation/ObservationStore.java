@@ -33,7 +33,11 @@ public class ObservationStore {
 
     /** @param knownFrom null for now */
     public record Incoming(UUID objectId, UUID metricId, Instant start, Instant end, Frequency frequency, BigDecimal value, String unit, String currency,
-                           String reference, Instant knownFrom) {}
+                           String reference, Instant knownFrom) {
+        Incoming forObject(UUID other) {
+            return other.equals(objectId) ? this : new Incoming(other, metricId, start, end, frequency, value, unit, currency, reference, knownFrom);
+        }
+    }
 
     /** @param restated values that took the place of another one */
     public record Written(int created, int restated, int unchanged) {}

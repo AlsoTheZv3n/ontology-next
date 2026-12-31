@@ -30,6 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /** Creates and removes links. Link type, object types and cardinality are checked, changes are recorded. */
 @Service
@@ -62,6 +63,7 @@ public class LinkService {
     public record MovedLink(UUID id, UUID linkTypeId, UUID sourceId, UUID targetId, boolean dropped, JsonNode properties) {}
 
     private final SchemaCatalog schema;
+    private final ObjectStore objects;
     private final ChangeRecorder recorder;
     private final FieldVault vault;
     private final JdbcTemplate jdbc;
@@ -141,16 +143,16 @@ public class LinkService {
      */
     public Linked write(LinkDefinition type, boolean incoming, Map<UUID, List<Reference>> wanted, boolean only, UUID dataSourceId, ChangeSource source) {
         if (wanted.isEmpty()) return new Linked(0, 0);
-        UUID[] objects = wanted.keySet().toArray(UUID[]::new);
+        UUID[] ids = wanted.keySet().toArray(UUID[]::new);
         Map<Ends, Existing> existing = new HashMap<>();
         jdbc.query("SELECT id, source_id, target_id, data_source_id, properties FROM object_links WHERE link_type_id = ? AND "
                 + (incoming ? "target_id" : "source_id") + " = ANY(?)", rs -> {
             existing.put(new Ends(rs.getObject(2, UUID.class), rs.getObject(3, UUID.class)),
                     new Existing(rs.getObject(1, UUID.class), rs.getObject(4, UUID.class), (ObjectNode) mapper.readTree(rs.getString(5))));
-        }, type.id(), objects);
+        }, type.id(), ids);
         if (only) {
             jdbc.update("DELETE FROM pending_links WHERE link_type_id = ? AND incoming = ? AND object_id = ANY(?) AND data_source_id IS NOT DISTINCT FROM ?::uuid",
-                    type.id(), incoming, objects, dataSourceId);
+                    type.id(), incoming, ids, dataSourceId);
         }
 
         UUID otherType = incoming ? type.sourceTypeId() : type.targetTypeId();
@@ -230,10 +232,24 @@ public class LinkService {
                 other.properties().toString()};
     }
 
-    /** Inserts links between existing objects of the right types. Returns those that the cardinality forbids. */
-    private Set<Ends> insertAll(LinkDefinition type, Map<Ends, ObjectNode> links, UUID dataSourceId, ChangeSource source) {
-        if (links.isEmpty()) return Set.of();
+    /** Inserts links between existing objects of the right types. Returns those that the cardinality forbids, or that lost an end. */
+    private Set<Ends> insertAll(LinkDefinition type, Map<Ends, ObjectNode> wanted, UUID dataSourceId, ChangeSource source) {
+        if (wanted.isEmpty()) return Set.of();
+        Map<UUID, UUID> now = objects.hold(wanted.keySet().stream().flatMap(e -> Stream.of(e.sourceId(), e.targetId())).collect(Collectors.toSet()));
         Set<Ends> refused = new LinkedHashSet<>();
+        Map<Ends, ObjectNode> links = new LinkedHashMap<>();
+        Map<Ends, Ends> asked = new HashMap<>();
+        wanted.forEach((ends, properties) -> {
+            Ends held = new Ends(now.get(ends.sourceId()), now.get(ends.targetId()));
+            if (held.sourceId() == null || held.targetId() == null) {
+                refused.add(ends);
+                return;
+            }
+            // The two are one object now, and a merge keeps no link from an object to itself
+            if (held.sourceId().equals(held.targetId()) && !ends.sourceId().equals(ends.targetId())) return;
+            links.put(held, properties);
+            asked.put(held, ends);
+        });
         Collection<Ends> allowed = links.keySet();
         if (!type.manyTargets() || !type.manySources()) {
             // One writer at a time per link type, otherwise two could each add the only allowed link
@@ -245,7 +261,7 @@ public class LinkService {
                 boolean free = (busySources == null || !busySources.contains(ends.sourceId()))
                         && (busyTargets == null || !busyTargets.contains(ends.targetId()));
                 if (!free) {
-                    refused.add(ends);
+                    refused.add(asked.get(ends));
                     continue;
                 }
                 if (busySources != null) busySources.add(ends.sourceId());

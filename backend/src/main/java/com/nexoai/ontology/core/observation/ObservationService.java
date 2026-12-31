@@ -112,7 +112,9 @@ public class ObservationService {
         }
         Set<UUID> clinical = known.values().stream().filter(m -> m.metric().sensitivity() == Sensitivity.CLINICAL).map(MetricCatalog.Entry::id).collect(Collectors.toSet());
         if (values.stream().anyMatch(v -> clinical.contains(v.metricId()))) medical.check(sourceId);
-        ObservationStore.Written written = store.write(values, sourceId);
+        // The objects were looked up a moment ago; since then, one can have become part of another
+        Map<UUID, UUID> now = objects.hold(values.stream().map(Incoming::objectId).collect(Collectors.toSet()));
+        ObservationStore.Written written = store.write(values.stream().map(v -> v.forObject(now.getOrDefault(v.objectId(), v.objectId()))).toList(), sourceId);
         totals.created += written.created();
         totals.restated += written.restated();
         totals.unchanged += written.unchanged();
