@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { label, showAmount, showDay, showTime, showValue } from '@/lib/format'
 import { api, ApiError, gql } from '@/lib/http'
-import { readProperties, useLinkTypes, useObjectTypes } from '@/lib/schema'
+import { readProperties, useEntered, useLinkTypes, useObjectTypes } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import type { LinkType, Metric, ObjectItem, ObjectType, Observation, Properties, SourceInfo } from '@/lib/types'
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Loaded, Loading, Page, Select, Table, Tabs, Textarea } from '@/ui'
@@ -98,7 +98,7 @@ function State({ object }: { object: ObjectItem }) {
 
 function Edit({ object, type, onClose }: { object: ObjectItem; type: ObjectType; onClose: () => void }) {
   const queries = useQueryClient()
-  const shown = type.properties.filter(p => !object.masked?.includes(p.apiName))
+  const shown = useEntered(type.properties).filter(p => !object.masked?.includes(p.apiName))
   const save = useMutation({
     mutationFn: (form: HTMLFormElement) => Promise.resolve().then(() => api<ObjectItem>(`/api/v1/objects/${object.id}`, { method: 'PATCH', query: { expectedVersion: object.version }, body: readProperties(form, shown, object.properties) })),
     onSuccess: () => { queries.invalidateQueries({ queryKey: ['object', object.id] }); queries.invalidateQueries({ queryKey: ['objects'] }); onClose() },

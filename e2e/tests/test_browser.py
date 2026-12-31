@@ -5,7 +5,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect, sync_playwright
 
-from conftest import PASSWORD, Workspace
+from conftest import PASSWORD, Workspace, new_workspace
 
 UI = os.environ.get("NEXO_UI_URL", "http://localhost:13005")
 
@@ -108,3 +108,39 @@ def test_screener(page, finance):
     page.get_by_label("Name of the search").fill("Growing")
     page.get_by_role("button", name="Save").click()
     expect(page.get_by_role("button", name="Growing", exact=True)).to_be_visible()
+
+
+def test_a_text_fills_the_form_and_a_formula_calculates(page):
+    workspace = new_workspace("parcels")
+    workspace.owner.call("POST", "/api/v1/ontology/object-types", 201, json={"apiName": "Parcel", "displayName": "Parcel", "properties": [
+        {"apiName": "receiver", "displayName": "Receiver", "dataType": "STRING", "isRequired": True},
+        *({"apiName": name, "displayName": name.title(), "dataType": "DECIMAL"} for name in ("weight", "volume", "density"))]})
+    sign_in(page, workspace, "/functions")
+    page.get_by_role("button", name="New function").click()
+    page.get_by_label("Name").fill("perVolume")
+    page.get_by_label("Parameters, with commas").fill("weight, volume")
+    page.get_by_label("Formula").fill("round(weight / volume, 1)")
+    page.get_by_label("weight", exact=True).fill("10")
+    page.get_by_label("volume", exact=True).fill("4")
+    page.get_by_role("button", name="Try it out").click()
+    expect(page.get_by_role("status")).to_have_text("= 2.5")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("perVolume(weight, volume)")).to_be_visible()
+
+    page.get_by_role("link", name="Schema").click()
+    page.get_by_role("button", name="Formula of Density").click()
+    page.get_by_role("dialog").get_by_label("Formula").fill("perVolume(weight, volume)")
+    page.get_by_role("button", name="Save").click()
+    expect(page.get_by_text("= perVolume(weight, volume)")).to_be_visible()
+
+    page.goto("/browse/Parcel")
+    page.get_by_role("button", name="New", exact=True).click()
+    page.get_by_text("Fill in from a text").click()
+    page.get_by_label("Text").fill("Ein Paket für Velo Muster: 12,5 kg schwer und ein Fünftel Kubikmeter gross.")
+    page.get_by_role("button", name="Suggest values").click()
+    expect(page.get_by_text("“ein Fünftel Kubikmeter” – 50 % sure, please check")).to_be_visible()
+    expect(page.get_by_role("dialog").get_by_label("Density")).to_have_count(0)
+    page.get_by_role("button", name="Create").click()
+    expect(page.get_by_role("cell", name="62.5", exact=True)).to_be_visible()
+    page.goto("/functions")
+    expect(page.get_by_role("row", name=re.compile("Parcel.density.*worked"))).to_be_visible()

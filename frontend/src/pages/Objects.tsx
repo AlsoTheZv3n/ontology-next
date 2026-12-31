@@ -4,7 +4,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { label, showNumber, showValue } from '@/lib/format'
 import { api, gql } from '@/lib/http'
-import { asText, operatorName, operatorsFor, parse, readProperties, useLanguageModels, useObjectTypes, type Operator } from '@/lib/schema'
+import { asText, operatorName, operatorsFor, parse, readProperties, useEntered, useLanguageModels, useObjectTypes, type Operator } from '@/lib/schema'
 import { useSession } from '@/lib/session'
 import type { Json, ObjectItem, ObjectType, PropertyType } from '@/lib/types'
 import { Badge, Button, Card, Dialog, Empty, ErrorBox, Field, Input, Loaded, Loading, Page, Select, Table, Textarea } from '@/ui'
@@ -131,13 +131,14 @@ export function FilterForm({ properties, onAdd }: { properties: PropertyType[]; 
 }
 
 function Create({ type, onClose }: { type: ObjectType; onClose: () => void }) {
+  const entered = useEntered(type.properties)
+  const form = useRef<HTMLFormElement>(null)
   const navigate = useNavigate()
   const queries = useQueryClient()
   const create = useMutation({
-    mutationFn: (form: HTMLFormElement) => Promise.resolve().then(() => api<ObjectItem>('/api/v1/objects', { body: { objectType: type.apiName, properties: readProperties(form, type.properties) } })),
+    mutationFn: (form: HTMLFormElement) => Promise.resolve().then(() => api<ObjectItem>('/api/v1/objects', { body: { objectType: type.apiName, properties: readProperties(form, entered) } })),
     onSuccess: o => { queries.invalidateQueries({ queryKey: ['objects', type.apiName] }); navigate(`/objects/${o.id}`) },
   })
-  const form = useRef<HTMLFormElement>(null)
   const [found, setFound] = useState<Extraction | null>(null)
   const fill = (extraction: Extraction) => {
     setFound(extraction)
@@ -154,7 +155,7 @@ function Create({ type, onClose }: { type: ObjectType; onClose: () => void }) {
     <Dialog title={`New: ${type.displayName}`} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" type="submit" form="create" disabled={create.isPending}>Create</Button></>}>
       <FromText type={type} onFound={fill} />
       <form id="create" ref={form} className="space-y-4" onSubmit={e => { e.preventDefault(); create.mutate(e.currentTarget) }}>
-        {type.properties.map(p => <Field key={p.id} label={p.displayName + (p.isRequired ? ' *' : '')} hint={hint(p)}><PropertyInput property={p} name={p.apiName} required={p.isRequired} /></Field>)}
+        {entered.map(p => <Field key={p.id} label={p.displayName + (p.isRequired ? ' *' : '')} hint={hint(p)}><PropertyInput property={p} name={p.apiName} required={p.isRequired} /></Field>)}
       </form>
       <ErrorBox error={create.error} />
     </Dialog>
