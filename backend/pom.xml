@@ -229,7 +229,7 @@
                 <!-- target/site/jacoco after "mvn verify"; unit and integration tests together -->
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
-                <version>0.8.14</version>
+                <version>0.8.16</version>
                 <executions>
                     <execution>
                         <goals>
