@@ -26,8 +26,8 @@ under Article 9 GDPR where people in the EU are concerned. Properties are theref
 
 | Class | Examples | Consequence |
 |---|---|---|
-| `IDENTIFYING` | name, birth date, address, patient number | encrypted in the database, never in embeddings or logs ([#53](https://github.com/AlsoTheZv3n/ontology-next/issues/53)) |
-| `CLINICAL` | diagnosis, medication, lab value | visible only with a data profile that allows it ([#55](https://github.com/AlsoTheZv3n/ontology-next/issues/55)), every read is logged ([#54](https://github.com/AlsoTheZv3n/ontology-next/issues/54)) |
+| `IDENTIFYING` | name, birth date, address, patient number | encrypted in the database, never in embeddings or logs ([ADR 0006](0006-field-encryption.md)) |
+| `CLINICAL` | diagnosis, medication, lab value | visible only with a [data profile](0007-data-profiles.md) that allows it, every read is [logged](../access-log.md) |
 | `NONE` | everything else | |
 
 ## Roles and duties

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.domain.object.OntologyObject;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
@@ -23,7 +24,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * Entry points for n8n workflows, called with an API key that has the scope {@code objects:write}.
@@ -38,6 +41,7 @@ public class N8nInboundController {
     private static final int MAX_RECORDS = 1_000;
 
     private final ObjectWriter writer;
+    private final ObjectReader reader;
     private final SchemaCatalog schema;
 
     public record WrittenObject(UUID id, long version) {}
@@ -48,6 +52,8 @@ public class N8nInboundController {
     @PreAuthorize("hasAuthority('objects:write')")
     public ResponseEntity<WrittenObject> write(@PathVariable String objectType, @RequestBody ObjectNode record) {
         String externalId = externalId(record);
+        if (externalId == null) reader.requireWrite(objectType, null, record);
+        else reader.requireBulkWrite(Map.of(objectType, Set.copyOf(record.propertyNames())));
         OntologyObject object = externalId == null ? writer.create(objectType, record, SOURCE)
                 : writer.upsert(objectType, null, new SourceRecord(externalId, record), SOURCE);
         return ResponseEntity.status(object.getVersion() == 1 ? HttpStatus.CREATED : HttpStatus.OK)
@@ -59,6 +65,7 @@ public class N8nInboundController {
     @PreAuthorize("hasAuthority('objects:write')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void callback(@PathVariable UUID objectId, @RequestBody ObjectNode properties) {
+        reader.requireWrite(null, objectId, properties);
         writer.update(objectId, properties, null, SOURCE);
     }
 
@@ -69,6 +76,7 @@ public class N8nInboundController {
         if (records.size() > MAX_RECORDS) {
             throw new OntologyException(ErrorCode.VALIDATION_FAILED, "At most " + MAX_RECORDS + " records per request");
         }
+        reader.requireBulkWrite(Map.of(objectType, records.stream().flatMap(r -> r.propertyNames().stream()).filter(p -> !p.equals("externalId")).collect(Collectors.toSet())));
         UpsertResult result = writer.upsertAll(schema.type(objectType), null,
                 records.stream().map(r -> new SourceRecord(externalId(r), r)).toList(), null, false, SOURCE);
         return new BulkResult(result.created(), result.updated(), result.unchanged(), result.rejected());

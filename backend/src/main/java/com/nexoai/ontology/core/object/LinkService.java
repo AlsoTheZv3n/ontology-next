@@ -92,13 +92,14 @@ public class LinkService {
         return new Link(id, type.name(), sourceId, targetId, checked);
     }
 
+    @Transactional(readOnly = true)
+    public Link get(UUID linkId) {
+        return get(linkId, "");
+    }
+
     /** Changes the given properties of a link; null removes one. */
     public Link update(UUID linkId, JsonNode change, ChangeSource source) {
-        Link link = jdbc.query("""
-                SELECT l.id, t.api_name, l.source_id, l.target_id, l.properties FROM object_links l JOIN link_types t ON t.id = l.link_type_id
-                 WHERE l.id = ? FOR UPDATE OF l
-                """, (rs, i) -> new Link(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
-                mapper.readTree(rs.getString(5))), linkId).stream().findFirst().orElseThrow(() -> OntologyException.notFound("Link", linkId));
+        Link link = get(linkId, " FOR UPDATE OF l");
         LinkDefinition type = schema.link(link.linkType());
         ObjectNode changed = checked(type, (ObjectNode) link.properties(), change);
         if (changed.equals(link.properties())) return link;
@@ -106,6 +107,14 @@ public class LinkService {
         recorder.links(List.of(new LinkChange(linkId, type.name(), link.sourceId(), type.sourceType(), link.targetId(), link.properties(), changed)),
                 source, Instant.now());
         return new Link(linkId, link.linkType(), link.sourceId(), link.targetId(), changed);
+    }
+
+    private Link get(UUID linkId, String lock) {
+        return jdbc.query("""
+                SELECT l.id, t.api_name, l.source_id, l.target_id, l.properties FROM object_links l JOIN link_types t ON t.id = l.link_type_id
+                 WHERE l.id = ?
+                """ + lock, (rs, i) -> new Link(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
+                mapper.readTree(rs.getString(5))), linkId).stream().findFirst().orElseThrow(() -> OntologyException.notFound("Link", linkId));
     }
 
     private ObjectNode checked(LinkDefinition type, ObjectNode current, JsonNode change) {

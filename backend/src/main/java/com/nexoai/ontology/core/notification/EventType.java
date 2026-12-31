@@ -18,6 +18,8 @@ public enum EventType {
     WORKFLOW_FAILED,
     /** A message that a workflow sends. */
     WORKFLOW_MESSAGE,
+    /** Somebody lifted the restrictions of their data profile. */
+    EMERGENCY_ACCESS,
     /** A connection to another service needs a new consent. */
     CONNECTION_EXPIRED
 }

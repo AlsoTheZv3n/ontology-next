@@ -1,18 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Bell, Boxes, Cable, CheckSquare, ClipboardCheck, Copy, Database, GitFork, KeyRound, LayoutDashboard, LogOut, MessageSquare, ScrollText, Search, Settings, Users, UserX, Workflow, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, Bell, Boxes, Cable, CheckSquare, ClipboardCheck, Copy, Database, GitFork, KeyRound, LayoutDashboard, LogOut, MessageSquare, ScanEye, ScrollText, Search, Settings, ShieldHalf, Users, UserX, Workflow, Wrench, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { NavLink } from 'react-router-dom'
 import { api, signOut } from '@/lib/http'
 import { useSession } from '@/lib/session'
 import type { SourceInfo } from '@/lib/types'
+import { DataAccess } from './DataAccess'
 
 /** Only what the person may use is shown. The platform checks every request again. */
 const NAVIGATION: { title: string; items: [string, string, LucideIcon, string | null][] }[] = [
   { title: 'Data', items: [['/', 'Overview', LayoutDashboard, null], ['/browse', 'Objects', Boxes, 'objects:read'], ['/screener', 'Screener', Search, 'objects:read'], ['/agent', 'Agent', MessageSquare, 'agent:use']] },
   { title: 'Manage', items: [['/actions', 'Approvals', CheckSquare, 'actions:read'], ['/connectors', 'Data sources', Cable, 'connectors:read'], ['/duplicates', 'Duplicates', Copy, 'quality:read'],
     ['/quality', 'Data quality', ClipboardCheck, 'quality:read'], ['/workflows', 'Workflows', Workflow, 'workflows:read'], ['/schema', 'Schema', Database, 'schema:read']] },
-  { title: 'Workspace', items: [['/members', 'Members', Users, 'users:manage'], ['/api-keys', 'API keys', KeyRound, 'api-keys:manage'], ['/audit', 'Audit trail', ScrollText, 'audit:read'], 
-    ['/privacy', 'Privacy', UserX, 'privacy:manage'], ['/operations', 'Operations', Wrench, 'workflows:manage'], ['/settings', 'Settings', Settings, null]] },
+  { title: 'Workspace', items: [['/members', 'Members', Users, 'users:manage'], ['/api-keys', 'API keys', KeyRound, 'api-keys:manage'], ['/data-profiles', 'Data profiles', ShieldHalf, 'privacy:manage'],
+    ['/audit', 'Audit trail', ScrollText, 'audit:read'], ['/access-log', 'Access log', ScanEye, 'access-log:read'], ['/privacy', 'Privacy', UserX, 'privacy:manage'], ['/operations', 'Operations', Wrench, 'workflows:manage'], ['/settings', 'Settings', Settings, null]] },
 ]
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -54,6 +55,7 @@ export function Layout({ children }: { children: ReactNode }) {
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
+        <DataAccess />
         <main className="flex-1">{children}</main>
         {notes.length > 0 && (
           <footer className="space-y-0.5 border-t border-outline-variant/20 px-8 py-4 text-xs text-on-surface-dim">

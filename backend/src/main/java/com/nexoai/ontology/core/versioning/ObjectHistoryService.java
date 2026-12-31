@@ -14,7 +14,10 @@ import tools.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,6 +46,20 @@ public class ObjectHistoryService {
                 rs.getString("change_source"), rs.getString("changed_by")), objectId, Math.clamp(limit, 1, 200));
         if (entries.isEmpty()) throw OntologyException.notFound("Object", objectId);
         return entries;
+    }
+
+    /** The type of an object, whether it is active, deleted or merged. */
+    public Optional<UUID> typeOf(UUID objectId) {
+        return Optional.ofNullable(typesOf(List.of(objectId)).get(objectId));
+    }
+
+    public Map<UUID, UUID> typesOf(Collection<UUID> objectIds) {
+        Map<UUID, UUID> types = new HashMap<>();
+        if (!objectIds.isEmpty()) {
+            jdbc.query("SELECT id, object_type_id FROM ontology_objects WHERE id = ANY(?)", rs -> { types.put(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)); },
+                    (Object) objectIds.toArray(UUID[]::new));
+        }
+        return types;
     }
 
     /** The object as it was at a point in time; empty if it did not exist then. */

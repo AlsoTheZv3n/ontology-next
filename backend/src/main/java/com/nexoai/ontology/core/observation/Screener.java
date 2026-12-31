@@ -85,7 +85,8 @@ public class Screener {
     private final FieldVault vault;
     private final Clock clock;
 
-    public Result screen(Request r) {
+    /** @param rows see {@link com.nexoai.ontology.core.object.ObjectQueryService} */
+    public Result screen(Request r, String rows) {
         TypeDefinition type = schema.type(r.objectType());
         List<Condition> conditions = r.conditions() == null ? List.of() : r.conditions();
         Set<Column> all = new LinkedHashSet<>(r.columns() == null ? List.of() : r.columns());
@@ -124,7 +125,7 @@ public class Screener {
             });
             parameters.add(c.value());
         }
-        String from = " FROM ontology_objects o" + joins + where;
+        String from = " FROM ontology_objects o" + joins + where + rows;
         long total = jdbc.queryForObject("SELECT count(*)" + from, Long.class, parameters.toArray());
         String order = columns.isEmpty() ? "" : expression(columns, r.sortBy() == null ? columns.getFirst() : r.sortBy()) + (r.descending() ? " DESC" : " ASC") + " NULLS LAST, ";
         parameters.add(Math.clamp(r.limit(), 1, MAX_ROWS));
@@ -132,7 +133,7 @@ public class Screener {
 
         Instant now = clock.instant();
         Set<String> overdue = overdueSources(now), currencies = new TreeSet<>();
-        List<Row> rows = jdbc.query("SELECT o.id, o.properties" + selected + from + " ORDER BY " + order + "o.id LIMIT ? OFFSET ?", (rs, n) -> {
+        List<Row> found = jdbc.query("SELECT o.id, o.properties" + selected + from + " ORDER BY " + order + "o.id LIMIT ? OFFSET ?", (rs, n) -> {
             List<Cell> cells = new ArrayList<>();
             for (int i = 0; i < columns.size(); i++) {
                 Cell cell = cell(rs, "v" + i + "_", columns.get(i).measure() == Measure.CHANGE ? "b" + i + "_" : null, overdue, now);
@@ -142,7 +143,7 @@ public class Screener {
             JsonNode properties = vault.read(rs.getString("properties"));
             return new Row(rs.getObject("id", UUID.class), ObjectLabel.of(properties, type.name()), properties, cells);
         }, parameters.toArray());
-        return new Result(columns, rows, total, currencies);
+        return new Result(columns, found, total, currencies);
     }
 
     /** Joins the last value of a metric, or the one a year before the value {@code yearBefore}. */

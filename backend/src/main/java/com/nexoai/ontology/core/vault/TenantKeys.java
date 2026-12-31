@@ -92,6 +92,12 @@ public class TenantKeys implements SecretHolder {
         return new LogKey(key.version(), key.log());
     }
 
+    /** Always the same for the same text, also after the key was changed. */
+    public String pseudonym(String text) {
+        active();
+        return "P-" + HexFormat.of().withUpperCase().formatHex(hmac(version(1).index(), "pseudonym|" + text), 0, 5);
+    }
+
     public LogKey logKey(int version) {
         return new LogKey(version, version(version).log());
     }

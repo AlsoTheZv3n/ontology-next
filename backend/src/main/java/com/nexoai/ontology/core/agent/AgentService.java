@@ -1,5 +1,6 @@
 package com.nexoai.ontology.core.agent;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.action.ActionEngine;
 import com.nexoai.ontology.core.action.ActionRecord;
 import com.nexoai.ontology.core.action.ActionResult;
@@ -67,6 +68,7 @@ public class AgentService {
     private final LlmGateway gateway;
     private final AgentTools tools;
     private final AgentStore store;
+    private final ObjectReader reader;
     private final ActionEngine actions;
     private final UsageMeteringService usage;
     private final ObjectMapper mapper;
@@ -108,7 +110,7 @@ public class AgentService {
         BigDecimal cost = gateway.cost(inputTokens, outputTokens);
         store.saveTurn(session, conversation.subList(known, conversation.size()), question, answer, calls,
                 model.model(), inputTokens, outputTokens, cost);
-        return new Answer(session, answer, calls, actions.pending(session, 50), inputTokens, outputTokens, cost);
+        return new Answer(session, answer, calls, reader.actions(actions.pending(session, 50)), inputTokens, outputTokens, cost);
     }
 
     /** An error is a result too: the model can correct its arguments. */

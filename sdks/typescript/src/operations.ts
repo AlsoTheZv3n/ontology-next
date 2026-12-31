@@ -1,5 +1,5 @@
 /** All GraphQL operations of this client. test/operations.test.ts checks them against the schema of the server. */
-const OBJECT = "id objectType properties version createdAt updatedAt";
+const OBJECT = "id objectType properties version createdAt updatedAt masked";
 
 export const SEARCH_OBJECTS = `query SearchObjects($objectType: String!, $filter: [FilterInput!], $sort: SortInput, $pagination: PaginationInput) {
   searchObjects(objectType: $objectType, filter: $filter, sort: $sort, pagination: $pagination) { items { ${OBJECT} } hasNextPage cursor }

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.lineage.LineageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -16,17 +17,17 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class LineageController {
 
-    private final LineageService lineage;
+    private final ObjectReader reader;
 
     @GetMapping("/{objectId}")
     @PreAuthorize("hasAuthority('objects:read')")
     public List<LineageService.Entry> object(@PathVariable UUID objectId) {
-        return lineage.of(objectId, null);
+        return reader.lineage(objectId, null);
     }
 
     @GetMapping("/{objectId}/{propertyName}")
     @PreAuthorize("hasAuthority('objects:read')")
     public List<LineageService.Entry> property(@PathVariable UUID objectId, @PathVariable String propertyName) {
-        return lineage.of(objectId, propertyName);
+        return reader.lineage(objectId, propertyName);
     }
 }

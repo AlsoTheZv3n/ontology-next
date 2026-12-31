@@ -25,6 +25,8 @@ export interface OntologyObject<P = Properties> {
   version: number;
   createdAt: string;
   updatedAt: string | null;
+  /** Names of properties that the data profile of the key hides or replaces by a pseudonym. Not set by every call. */
+  masked?: string[];
 }
 
 export type Operator = "EQUALS" | "NOT_EQUALS" | "GREATER_THAN" | "GREATER_OR_EQUAL" | "LESS_THAN" | "LESS_OR_EQUAL" | "CONTAINS" | "IN" | "IS_NULL";

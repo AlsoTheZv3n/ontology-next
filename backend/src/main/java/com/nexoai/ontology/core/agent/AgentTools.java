@@ -1,5 +1,6 @@
 package com.nexoai.ontology.core.agent;
 
+import com.nexoai.ontology.core.access.AccessChannel;
 import com.nexoai.ontology.core.exception.ErrorCode;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.llm.LlmToolDefinition;
@@ -36,6 +37,6 @@ class AgentTools {
         AgentTool tool = tools.get(name);
         if (tool == null) throw new OntologyException(ErrorCode.NOT_FOUND, "There is no tool " + name);
         CurrentUser.requirePermission(tool.permission());
-        return tool.function().run(arguments, sessionId);
+        return AccessChannel.asAgent(sessionId, () -> tool.function().run(arguments, sessionId));
     }
 }

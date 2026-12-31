@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.cdc.DeadLetters;
 import com.nexoai.ontology.core.cdc.DeadLetters.DeadLetter;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +25,12 @@ import java.util.UUID;
 public class CdcDlqController {
 
     private final DeadLetters deadLetters;
+    private final ObjectReader reader;
 
     @GetMapping
     @PreAuthorize("hasAuthority('connectors:manage')")
     public List<DeadLetter> list(@RequestParam(defaultValue = "100") int limit) {
-        return deadLetters.list(limit);
+        return reader.raw("failed events", deadLetters.list(limit), DeadLetter::id);
     }
 
     @PostMapping("/{id}/replay")

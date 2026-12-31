@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.action.ActionEngine;
 import com.nexoai.ontology.core.action.ActionRecord;
 import com.nexoai.ontology.core.action.ActionType;
@@ -11,7 +12,6 @@ import com.nexoai.ontology.core.object.ObjectQueryService.Aggregation;
 import com.nexoai.ontology.core.object.ObjectQueryService.Direction;
 import com.nexoai.ontology.core.object.ObjectQueryService.Edge;
 import com.nexoai.ontology.core.object.ObjectQueryService.Group;
-import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.schema.Lifecycle;
 import com.nexoai.ontology.core.schema.LinkDefinition;
 import com.nexoai.ontology.core.schema.MatchRules;
@@ -62,16 +62,14 @@ public class OntologyQueryResolver {
 
     record AggregateView(Object group, Object value, long count) {}
 
-    private final ObjectQueryService queries;
-    private final ObjectStore objects;
+    private final ObjectReader reader;
     private final SchemaCatalog schema;
     private final ActionEngine actions;
     private final InputMapper input;
 
-    OntologyQueryResolver(ObjectQueryService queries, ObjectStore objects, SchemaCatalog schema, ActionEngine actions,
+    OntologyQueryResolver(ObjectReader reader, SchemaCatalog schema, ActionEngine actions,
                           InputMapper input, BatchLoaderRegistry loaders) {
-        this.queries = queries;
-        this.objects = objects;
+        this.reader = reader;
         this.schema = schema;
         this.actions = actions;
         this.input = input;
@@ -84,14 +82,14 @@ public class OntologyQueryResolver {
     public PageView searchObjects(@Argument String objectType, @Argument List<Map<String, Object>> filter,
                                   @Argument Map<String, Object> sort, @Argument Map<String, Object> pagination) {
         ObjectQuery query = input.query(objectType, filter, sort, pagination);
-        ObjectQueryService.Page page = queries.search(query);
+        ObjectQueryService.Page page = reader.search(query);
         return new PageView(page.items().stream().map(ObjectView::of).toList(), page.hasNextPage(), page.cursor(), query);
     }
 
     @SchemaMapping(typeName = "ObjectPage", field = "totalCount")
     @PreAuthorize("hasAuthority('objects:read')")
     public long totalCount(PageView page) {
-        return queries.count(page.query().objectType(), page.query().filters());
+        return reader.count(page.query().objectType(), page.query().filters());
     }
 
     @SchemaMapping(typeName = "OntologyObject", field = "transitions")
@@ -104,7 +102,7 @@ public class OntologyQueryResolver {
     @QueryMapping
     @PreAuthorize("hasAuthority('objects:read')")
     public ObjectView getObject(@Argument UUID id) {
-        return ObjectView.of(objects.get(id));
+        return ObjectView.of(reader.get(id));
     }
 
     @QueryMapping
@@ -112,7 +110,7 @@ public class OntologyQueryResolver {
     public List<AggregateView> aggregateObjects(@Argument String objectType, @Argument Aggregation operation,
                                                 @Argument String property, @Argument String groupBy,
                                                 @Argument List<Map<String, Object>> filter) {
-        List<Group> groups = queries.aggregate(objectType, operation, property, groupBy, input.filters(filter));
+        List<Group> groups = reader.aggregate(objectType, operation, property, groupBy, input.filters(filter));
         return groups.stream().map(g -> new AggregateView(g.group(), g.value(), g.count())).toList();
     }
 
@@ -120,7 +118,7 @@ public class OntologyQueryResolver {
     @PreAuthorize("hasAuthority('objects:read')")
     public List<ObjectView> traverseLinks(@Argument UUID objectId, @Argument String linkType,
                                           @Argument Direction direction, @Argument Integer depth) {
-        return queries.traverse(objectId, linkType, direction, depth).stream().map(r -> ObjectView.of(r.object())).toList();
+        return reader.traverse(objectId, linkType, direction, depth).stream().map(r -> ObjectView.of(r.object())).toList();
     }
 
     @SchemaMapping(typeName = "OntologyObject", field = LINKED)
@@ -144,7 +142,7 @@ public class OntologyQueryResolver {
     private Map<LinkedKey, List<LinkedView>> linked(Set<LinkedKey> keys) {
         Map<LinkedKey, List<LinkedView>> result = new HashMap<>();
         keys.stream().collect(Collectors.groupingBy(LinkedKey::withoutObject)).forEach((arguments, group) -> {
-            Map<UUID, List<ObjectQueryService.Neighbour>> found = queries.linked(group.stream().map(LinkedKey::objectId).toList(),
+            Map<UUID, List<ObjectQueryService.Neighbour>> found = reader.linked(group.stream().map(LinkedKey::objectId).toList(),
                     arguments.linkType(), arguments.direction(), arguments.limit());
             group.forEach(key -> result.put(key, found.get(key.objectId()).stream()
                     .map(n -> new LinkedView(n.linkId(), key.linkType(), n.properties(), ObjectView.of(n.object()))).toList()));
@@ -156,7 +154,7 @@ public class OntologyQueryResolver {
     @PreAuthorize("hasAuthority('objects:read')")
     public GraphView loadObjectGraph(@Argument UUID rootObjectId, @Argument Integer depth,
                                      @Argument List<String> linkTypeFilter) {
-        ObjectQueryService.Graph graph = queries.graph(rootObjectId, linkTypeFilter, depth);
+        ObjectQueryService.Graph graph = reader.graph(rootObjectId, linkTypeFilter, depth);
         return new GraphView(graph.nodes().stream().map(n -> node(n.object(), n.depth())).toList(),
                 graph.edges().stream().map(OntologyQueryResolver::edge).toList(), graph.truncated());
     }
@@ -164,7 +162,7 @@ public class OntologyQueryResolver {
     @QueryMapping
     @PreAuthorize("hasAuthority('objects:read')")
     public List<Node> findPath(@Argument UUID fromObjectId, @Argument UUID toObjectId, @Argument Integer maxHops) {
-        List<OntologyObject> path = queries.path(fromObjectId, toObjectId, maxHops);
+        List<OntologyObject> path = reader.path(fromObjectId, toObjectId, maxHops);
         return java.util.stream.IntStream.range(0, path.size()).mapToObj(i -> node(path.get(i), i)).toList();
     }
 
@@ -245,12 +243,12 @@ public class OntologyQueryResolver {
     @QueryMapping
     @PreAuthorize("hasAuthority('actions:read')")
     public List<ActionRecord> getActionLog(@Argument UUID objectId, @Argument Integer limit) {
-        return actions.log(objectId, limit);
+        return reader.actions(actions.log(objectId, limit));
     }
 
     @QueryMapping
     @PreAuthorize("hasAuthority('actions:read')")
     public List<ActionRecord> getPendingActions(@Argument Integer limit) {
-        return actions.pending(null, limit);
+        return reader.actions(actions.pending(null, limit));
     }
 }

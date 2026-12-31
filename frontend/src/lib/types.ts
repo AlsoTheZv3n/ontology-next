@@ -10,7 +10,7 @@ export interface LinkType {
   id: string; apiName: string; displayName: string; sourceObjectTypeId: string; targetObjectTypeId: string; cardinality: string; description: string | null
   properties: { name: string; displayName: string; dataType: string }[]
 }
-export interface ObjectItem { id: string; objectType: string; properties: Properties; version: number; createdAt: string; updatedAt: string | null }
+export interface ObjectItem { id: string; objectType: string; properties: Properties; version: number; createdAt: string; updatedAt: string | null; masked?: string[] }
 export interface Lifecycle { property: string; initial: string; transitions: { from: string; to: string; action?: string }[] }
 export interface Metric { apiName: string; displayName: string; description?: string; unit?: string; monetary: boolean; frequency?: string; objectType?: string }
 export interface Observation {
@@ -31,6 +31,15 @@ export interface ActionEntry {
   id: string; actionType: string; objectId: string | null; status: string; performedBy: string; performedAt: string; beforeState: Properties | null; afterState: Properties | null
   reasoning: string | null; decidedBy: string | null; errorMessage: string | null
 }
+
+export type Visibility = 'VISIBLE' | 'PSEUDONYM' | 'HIDDEN'
+export type Level = 'NONE' | 'READ' | 'WRITE'
+/** Either the objects that lead over the path to one of these, or those whose property has one of the values. */
+export interface RowRule { path: string[]; objects: string[]; property: string | null; values: Json[] }
+export interface TypeRule { level: Level | null; identifying: Visibility | null; clinical: Visibility | null; rows: RowRule | null }
+export interface DataRules { identifying: Visibility; clinical: Visibility; otherTypes: Level; types: Record<string, TypeRule>; purpose: string | null; export: boolean; emergency: boolean }
+export interface DataProfile { profile: { id: string; name: string; description: string | null; rules: DataRules }; isDefault: boolean; users: string[]; apiKeys: string[] }
+export interface Emergency { id: string; user: string; reason: string; startedAt: string; endsAt: string }
 
 /** Where the platform hands out objects outside of the object API. */
 export interface StoredObject { id: string; objectTypeName: string; properties: Properties; version: number; createdAt: string; updatedAt: string | null }

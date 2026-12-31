@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.connector.DataSource;
 import com.nexoai.ontology.core.connector.PushService;
 import com.nexoai.ontology.core.connector.PushService.Item;
@@ -26,7 +27,11 @@ import tools.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Creates and updates many objects with their links, or values over time, see docs/batch.md. Items that do not fit are reported, the others are written. */
@@ -59,6 +64,7 @@ public class BatchController {
     public record ObservationRequest(String source, UUID run, @NotNull @Size(max = MAX_VALUES) List<ObservationService.@NotNull Item> items) {}
 
     private final PushService push;
+    private final ObjectReader reader;
     private final ObservationService observations;
     private final ObjectMapper mapper;
 
@@ -72,7 +78,9 @@ public class BatchController {
         DataSource source = push.source(options.source(), options.run());
         Totals totals = new Totals();
         for (int from = 0; from < r.items().size(); from += PORTION) {
-            push.write(source, r.items().subList(from, Math.min(from + PORTION, r.items().size())), from, options, totals);
+            List<Item> portion = r.items().subList(from, Math.min(from + PORTION, r.items().size()));
+            requireWrite(portion);
+            push.write(source, portion, from, options, totals);
         }
         return BatchResult.of(totals);
     }
@@ -99,8 +107,19 @@ public class BatchController {
         return BatchResult.of(totals);
     }
 
+    private void requireWrite(List<Item> items) {
+        Map<String, Set<String>> properties = new HashMap<>();
+        for (Item item : items) {
+            if (item.objectType() == null) continue;   // refused later, with a reason
+            Set<String> names = properties.computeIfAbsent(item.objectType(), t -> new HashSet<>());
+            if (item.properties() != null && item.properties().isObject()) names.addAll(item.properties().propertyNames());
+        }
+        reader.requireBulkWrite(properties);
+    }
+
     private int flush(DataSource source, List<Item> portion, int offset, Options options, Totals totals) {
         int size = portion.size();
+        requireWrite(portion);
         if (size > 0) push.write(source, List.copyOf(portion), offset, options, totals);
         portion.clear();
         return size;
@@ -109,6 +128,7 @@ public class BatchController {
     @PostMapping(path = "/api/v1/observations/batch", consumes = MediaType.APPLICATION_JSON_VALUE)
     @PreAuthorize("hasAuthority('objects:write')")
     public ObservationResult observations(@Valid @RequestBody ObservationRequest r) {
+        reader.requireValueWrite();
         DataSource source = push.source(r.source(), r.run());
         ObservationService.Totals totals = new ObservationService.Totals();
         for (int from = 0; from < r.items().size(); from += VALUE_PORTION) {
@@ -122,6 +142,7 @@ public class BatchController {
     @PreAuthorize("hasAuthority('objects:write')")
     public ObservationResult streamObservations(@RequestParam(required = false) String source, @RequestParam(required = false) UUID run, InputStream body)
             throws IOException {
+        reader.requireValueWrite();
         DataSource from = push.source(source, run);
         ObservationService.Totals totals = new ObservationService.Totals();
         List<ObservationService.Item> portion = new ArrayList<>();

@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.observation.Frequency;
 import com.nexoai.ontology.core.observation.Metric;
 import com.nexoai.ontology.core.observation.MetricCatalog;
@@ -44,11 +45,11 @@ class ObservationResolver {
     private record Key(UUID objectId, String metric, Range range) {}
 
     private final MetricCatalog metrics;
-    private final ObservationService observations;
+    private final ObjectReader reader;
 
-    ObservationResolver(MetricCatalog metrics, ObservationService observations, BatchLoaderRegistry loaders) {
+    ObservationResolver(MetricCatalog metrics, ObjectReader reader, BatchLoaderRegistry loaders) {
         this.metrics = metrics;
-        this.observations = observations;
+        this.reader = reader;
         loaders.<Key, List<Observation>>forName(LOADER).registerMappedBatchLoader((keys, environment) -> Mono.fromSupplier(() -> load(keys)));
     }
 
@@ -70,7 +71,7 @@ class ObservationResolver {
     private Map<Key, List<Observation>> load(Set<Key> keys) {
         Map<Key, List<Observation>> result = new HashMap<>();
         keys.stream().collect(Collectors.groupingBy(k -> new Key(null, k.metric(), k.range()))).forEach((arguments, group) -> {
-            var found = observations.read(group.stream().map(Key::objectId).toList(), arguments.metric(), arguments.range());
+            var found = reader.observations(group.stream().map(Key::objectId).toList(), arguments.metric(), arguments.range());
             group.forEach(key -> result.put(key, found.get(key.objectId())));
         });
         return result;

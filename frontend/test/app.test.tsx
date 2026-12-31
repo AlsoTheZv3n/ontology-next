@@ -222,6 +222,45 @@ test('an object goes to the next state, through an action where one is needed', 
   expect((calls.find(c => c.path === '/graphql')!.body as { variables: object }).variables).toEqual({ t: 'pay', id: 'o1', p: { status: 'paid' } })
 })
 
+test('a data profile restricts a type to the objects of a ward', async () => {
+  const calls = platform(c => {
+    if (c.path === '/api/v1/ontology/link-types') return { body: [{ id: 'l1', apiName: 'part_of', displayName: 'Part of', sourceObjectTypeId: COMPANY.id, targetObjectTypeId: COMPANY.id, cardinality: 'MANY_TO_ONE', description: null, properties: [] }] }
+    if (c.path === '/graphql') return { body: { data: { searchObjects: { items: [object('o9', { name: 'Holding' })] } } } }
+  })
+  open('/data-profiles')
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'New profile' }))
+  await user.type(screen.getByLabelText('Name'), 'Reception')
+  await user.selectOptions(screen.getByLabelText('Clinical data'), 'hidden')
+  await user.selectOptions(screen.getByLabelText('Add an exception for'), 'Company')
+  await user.selectOptions(screen.getByLabelText('Objects'), 'read only')
+  await user.selectOptions(screen.getByLabelText('Only some of them'), 'those that are linked to certain objects')
+  await user.selectOptions(screen.getByLabelText('Next link'), 'Part of')
+  await user.type(screen.getByLabelText('Company with Name'), 'Hold')
+  await user.click(await screen.findByRole('button', { name: 'Holding' }))
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.find(c => c.method === 'POST' && c.path === '/api/v1/data-profiles')?.body).toEqual({ name: 'Reception', description: null, rules: { identifying: 'VISIBLE', clinical: 'HIDDEN', otherTypes: 'WRITE', purpose: null, export: false, emergency: false,
+    types: { Company: { level: 'READ', identifying: null, clinical: null, rows: { path: ['part_of'], objects: ['o9'], property: null, values: [] } } } } }))
+})
+
+test('hidden data is named, and shown in an emergency', async () => {
+  let until: string | null = null
+  const calls = platform(c => {
+    if (c.path === '/api/v1/me/data-profile') return { body: { profile: 'Ward north', description: null, purpose: null, emergencyPossible: true, emergencyUntil: until } }
+    if (c.path === '/api/v1/me/emergency-access') { until = c.method === 'POST' ? '2026-01-02T09:00:00Z' : null; return { status: 201, body: {} } }
+    if (c.path === '/api/v1/objects/o1') return { body: { ...object('o1', { name: 'Alder AG', ...(until ? { employees: 12 } : {}) }), masked: until ? [] : ['employees'] } }
+  })
+  open('/objects/o1')
+  const user = userEvent.setup()
+  await screen.findByText('hidden from you')
+  await user.click(await screen.findByRole('button', { name: 'Emergency access' }))
+  await user.type(screen.getByLabelText('Reason'), 'Unconscious patient')
+  await user.click(screen.getByRole('button', { name: 'Show all data' }))
+  await screen.findByText(/Emergency access until/)
+  await screen.findByText('12')
+  expect(calls.find(c => c.path === '/api/v1/me/emergency-access')!.body).toEqual({ reason: 'Unconscious patient', minutes: 60 })
+})
+
 test('a page that fails says why', async () => {
   platform(c => c.path === '/api/v1/connectors' ? { status: 503, body: { detail: 'The database is being maintained' } } : undefined)
   open('/connectors')
@@ -238,7 +277,7 @@ test('every page opens', async () => {
     if (c.path.endsWith('/report')) return { status: 404, body: { detail: 'Report not found', code: 'NOT_FOUND' } }
   })
   for (const [path, title] of [['/actions', 'Approvals'], ['/connectors', 'Data sources'], ['/duplicates', 'Duplicates'], ['/quality', 'Data quality'], ['/workflows', 'Workflows'], ['/schema', 'Schema'], ['/screener', 'Screener'],
-    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
+    ['/agent', 'Agent'], ['/audit', 'Audit trail'], ['/members', 'Members'], ['/api-keys', 'API keys'], ['/settings', 'Settings'], ['/privacy', 'Privacy'], ['/access-log', 'Access log'], ['/data-profiles', 'Data profiles'], ['/operations', 'Operations'], ['/notifications', 'Notifications'], [`/browse/${COMPANY.apiName}`, 'Company']]) {
     window.history.pushState({}, '', path)
     const view = render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: title }), path).toBeTruthy()

@@ -110,12 +110,11 @@ class CrossTenantIT extends IntegrationTest {
         for (String field : List.of(
                 "getObject(id: \"%s\") { id }", "traverseLinks(objectId: \"%s\", linkType: \"placed\") { id }", "loadObjectGraph(rootObjectId: \"%s\") { nodes { id } }",
                 "findPath(fromObjectId: \"%s\", toObjectId: \"" + other + "\") { id }", "getObjectHistory(objectId: \"%s\") { id }",
-                "getObjectAsOf(objectId: \"%s\", asOf: \"2999-01-01T00:00:00Z\") { id }", "getActionLog(objectId: \"%s\") { id }")) {
+                "getObjectAsOf(objectId: \"%s\", asOf: \"2999-01-01T00:00:00Z\") { id }", "getActionLog(objectId: \"%s\") { id }",
+                "diffObject(objectId: \"%s\", from: \"2000-01-01T00:00:00Z\", to: \"2999-01-01T00:00:00Z\") { added }")) {
             var r = b.api().graphql("{ x: " + field.formatted(object) + " }", Map.of());
             assertThat(r.hasGraphQlErrors() || r.json().at("/data/x").isNull() || r.json().at("/data/x").isEmpty()).as(field + r.body()).isTrue();
         }
-        assertThat(b.api().graphql("{ diffObject(objectId: \"" + object + "\", from: \"2000-01-01T00:00:00Z\", to: \"2999-01-01T00:00:00Z\") { added } }", Map.of())
-                .data("diffObject").path("added").size()).isZero();
         for (String field : List.of("updateObject(objectId: \"%s\", properties: {name: \"x\"}) { id }", "deleteObject(objectId: \"%s\")",
                 "createLink(linkType: \"placed\", sourceId: \"%s\", targetId: \"" + other + "\") { id }", "deleteLink(linkType: \"placed\", sourceId: \"%s\", targetId: \"" + other + "\")",
                 "executeAction(actionType: \"close\", objectId: \"%s\", params: {}) { status }")) {

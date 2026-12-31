@@ -1,6 +1,7 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
 import com.nexoai.ontology.adapters.in.graphql.OntologyMutationResolver.ActionResultView;
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.agent.AgentService;
 import com.nexoai.ontology.core.agent.AgentStore;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import java.util.UUID;
 public class AgentResolver {
 
     private final AgentService agent;
+    private final ObjectReader reader;
 
     @MutationMapping
     @PreAuthorize("hasAuthority('agent:use')")
@@ -42,6 +44,6 @@ public class AgentResolver {
     @QueryMapping
     @PreAuthorize("hasAuthority('audit:read')")
     public List<AgentStore.AuditEntry> getAgentAuditLog(@Argument Integer limit) {
-        return agent.auditLog(limit);
+        return reader.raw("agent conversations", agent.auditLog(limit), AgentStore.AuditEntry::sessionId);
     }
 }

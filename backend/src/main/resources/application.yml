@@ -121,6 +121,9 @@ nexo:
   medical:
     # Whether workspaces may hold real patient data: blocked or allowed. See docs/adr/0005-medical-data.md first.
     real-data: ${MEDICAL_REAL_DATA:blocked}
+  access-log:
+    # How long it is kept who read data about people, see docs/access-log.md
+    retention-days: ${ACCESS_LOG_RETENTION_DAYS:1095}
   sync:
     # Data sources that one instance loads at the same time
     concurrency: ${SYNC_CONCURRENCY:4}

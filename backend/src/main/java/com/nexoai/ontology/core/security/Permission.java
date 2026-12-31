@@ -35,6 +35,7 @@ public enum Permission {
     API_KEYS_MANAGE("api-keys:manage"),
     USERS_MANAGE("users:manage"),
     PRIVACY_MANAGE("privacy:manage"),
+    ACCESS_LOG_READ("access-log:read"),
     TENANT_MANAGE("tenant:manage");
 
     /** Authority of platform operators. Not a tenant permission: no role and no key can have it. */

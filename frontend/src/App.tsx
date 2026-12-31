@@ -23,6 +23,8 @@ const Workflows = lazy(() => import('@/pages/Workflows'))
 const WorkflowPage = lazy(() => import('@/pages/WorkflowPage'))
 const Agent = lazy(() => import('@/pages/Agent'))
 const Audit = lazy(() => import('@/pages/Audit'))
+const AccessLog = lazy(() => import('@/pages/AccessLog'))
+const DataProfiles = lazy(() => import('@/pages/DataProfiles'))
 const Members = lazy(() => import('@/pages/Members'))
 const ApiKeys = lazy(() => import('@/pages/ApiKeys'))
 const Settings = lazy(() => import('@/pages/Settings'))
@@ -84,6 +86,8 @@ function SignedIn() {
             <Route path="/workflows/:id/runs/:run" element={<WorkflowPage />} />
             <Route path="/agent" element={<Agent />} />
             <Route path="/audit" element={<Audit />} />
+            <Route path="/access-log" element={<AccessLog />} />
+            <Route path="/data-profiles" element={<DataProfiles />} />
             <Route path="/members" element={<Members />} />
             <Route path="/api-keys" element={<ApiKeys />} />
             <Route path="/privacy" element={<Privacy />} />

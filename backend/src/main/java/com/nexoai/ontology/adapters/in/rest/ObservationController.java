@@ -1,5 +1,6 @@
 package com.nexoai.ontology.adapters.in.rest;
 
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.connector.DataSourceStore;
 import com.nexoai.ontology.core.connector.SourceInfo;
 import com.nexoai.ontology.core.domain.Sensitivity;
@@ -52,11 +53,10 @@ public class ObservationController {
 
     public record FilterInput(@NotBlank String property, @NotNull ObjectQuery.Operator operator, JsonNode value) {}
 
-    private final Screener screener;
+    private final ObjectReader reader;
     private final DataSourceStore sources;
     private final Clock clock;
     private final MetricCatalog metrics;
-    private final ObservationService observations;
 
     @GetMapping("/api/v1/metrics")
     @PreAuthorize("hasAuthority('schema:read')")
@@ -88,7 +88,7 @@ public class ObservationController {
     @GetMapping("/api/v1/objects/{id}/metrics")
     @PreAuthorize("hasAuthority('objects:read')")
     public List<ObservationService.Overview> overview(@PathVariable UUID id) {
-        return observations.overview(id);
+        return reader.overview(id);
     }
 
     @GetMapping("/api/v1/objects/{id}/observations")
@@ -97,7 +97,7 @@ public class ObservationController {
                          @RequestParam(required = false) Integer latest, @RequestParam(required = false) Frequency frequency,
                          @RequestParam(required = false) String source, @RequestParam(required = false) String knownAt,
                          @RequestParam(defaultValue = "false") boolean history) {
-        return new Values(id, metric, observations.read(id, metric, range(from, to, latest, frequency, source, knownAt, history)));
+        return new Values(id, metric, reader.observations(id, metric, range(from, to, latest, frequency, source, knownAt, history)));
     }
 
     /** Several metrics of several objects next to each other, at most 200 series. */
@@ -106,14 +106,14 @@ public class ObservationController {
     public List<ObservationService.Compared> compare(@RequestParam List<UUID> objectId, @RequestParam List<String> metric, @RequestParam(required = false) String from,
                                                      @RequestParam(required = false) String to, @RequestParam(required = false) Integer latest,
                                                      @RequestParam(required = false) Frequency frequency) {
-        return observations.compare(objectId, metric, range(from, to, latest, frequency, null, null, false));
+        return reader.compare(objectId, metric, range(from, to, latest, frequency, null, null, false));
     }
 
     /** Objects by their properties and the last values of their metrics. */
     @PostMapping("/api/v1/screen")
     @PreAuthorize("hasAuthority('objects:read')")
     public Screener.Result screen(@Valid @RequestBody ScreenRequest r) {
-        return screener.screen(new Screener.Request(r.objectType(), r.filters() == null ? List.of() : r.filters().stream()
+        return reader.screen(new Screener.Request(r.objectType(), r.filters() == null ? List.of() : r.filters().stream()
                 .map(f -> new ObjectQuery.Filter(f.property(), f.operator(), f.value())).toList(), r.conditions(), r.columns(), r.sortBy(), r.descending(),
                 r.limit() == null ? 50 : r.limit(), r.offset() == null ? 0 : r.offset()));
     }

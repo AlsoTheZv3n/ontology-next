@@ -1,16 +1,15 @@
 package com.nexoai.ontology.adapters.in.rest;
 
 import com.nexoai.ontology.adapters.in.graphql.ObjectView;
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.connector.DataSource;
 import com.nexoai.ontology.core.connector.DataSourceStore;
 import com.nexoai.ontology.core.connector.PushService;
 import com.nexoai.ontology.core.exception.OntologyException;
 import com.nexoai.ontology.core.object.ChangeSource;
 import com.nexoai.ontology.core.object.LinkService;
-import com.nexoai.ontology.core.object.ObjectStore;
 import com.nexoai.ontology.core.object.ObjectWriter;
 import com.nexoai.ontology.core.object.ObjectWriter.SourceRecord;
-import com.nexoai.ontology.core.schema.SchemaCatalog;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -29,6 +28,9 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Objects and links over REST. Searching and traversing is done through GraphQL. */
@@ -37,9 +39,8 @@ import java.util.UUID;
 public class ObjectController {
 
     private final ObjectWriter writer;
-    private final ObjectStore objects;
+    private final ObjectReader reader;
     private final LinkService links;
-    private final SchemaCatalog schema;
     private final DataSourceStore sources;
     private final PushService push;
 
@@ -51,7 +52,8 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:write')")
     @ResponseStatus(HttpStatus.CREATED)
     public ObjectView create(@Valid @RequestBody CreateObject body) {
-        return ObjectView.of(writer.create(body.objectType(), body.properties(), ChangeSource.USER));
+        reader.requireWrite(body.objectType(), null, body.properties());
+        return ObjectView.of(reader.shown("create", writer.create(body.objectType(), body.properties(), ChangeSource.USER)));
     }
 
     /**
@@ -64,9 +66,10 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:write')")
     public ObjectView upsert(@RequestParam String objectType, @RequestParam String externalId, @RequestParam(required = false) String source,
                              @RequestBody JsonNode properties) {
+        reader.requireBulkWrite(Map.of(objectType, Set.copyOf(properties.propertyNames())));
         DataSource from = push.source(source, null);
-        return ObjectView.of(writer.upsert(objectType, from == null ? null : from.id(), new SourceRecord(externalId, properties),
-                from == null ? ChangeSource.USER : ChangeSource.connector(from.id(), from.apiName())));
+        return ObjectView.of(reader.shown("change", writer.upsert(objectType, from == null ? null : from.id(), new SourceRecord(externalId, properties),
+                from == null ? ChangeSource.USER : ChangeSource.connector(from.id(), from.apiName()))));
     }
 
     /** Finds an object by the id it has in another system. */
@@ -74,14 +77,13 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:read')")
     public ObjectView find(@RequestParam String objectType, @RequestParam String externalId, @RequestParam(required = false) String source) {
         UUID sourceId = source == null ? null : sources.byName(source).orElseThrow(() -> OntologyException.notFound("Data source", source)).id();
-        return objects.byExternalId(schema.type(objectType).id(), sourceId, externalId).map(ObjectView::of)
-                .orElseThrow(() -> OntologyException.notFound(objectType, externalId));
+        return ObjectView.of(reader.byExternalId(objectType, sourceId, externalId));
     }
 
     @GetMapping("/api/v1/objects/{id}")
     @PreAuthorize("hasAuthority('objects:read')")
     public ObjectView get(@PathVariable UUID id) {
-        return ObjectView.of(objects.get(id));
+        return ObjectView.of(reader.get(id));
     }
 
     /** Changes the given properties; null removes one. Answers 409 if {@code expectedVersion} is outdated. */
@@ -89,13 +91,15 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:write')")
     public ObjectView update(@PathVariable UUID id, @RequestParam(required = false) Long expectedVersion,
                              @RequestBody JsonNode properties) {
-        return ObjectView.of(writer.update(id, properties, expectedVersion, ChangeSource.USER));
+        reader.requireWrite(null, id, properties);
+        return ObjectView.of(reader.shown("change", writer.update(id, properties, expectedVersion, ChangeSource.USER)));
     }
 
     @DeleteMapping("/api/v1/objects/{id}")
     @PreAuthorize("hasAuthority('objects:delete')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID id, @RequestParam(required = false) Long expectedVersion) {
+        reader.requireWrite(null, id, List.of());
         writer.delete(id, expectedVersion, ChangeSource.USER);
     }
 
@@ -103,6 +107,8 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:write')")
     @ResponseStatus(HttpStatus.CREATED)
     public LinkService.Link link(@Valid @RequestBody LinkRequest body) {
+        reader.requireWrite(null, body.sourceId(), List.of());
+        reader.requireVisible(body.targetId());
         return links.create(body.linkType(), body.sourceId(), body.targetId(), body.properties(), ChangeSource.USER);
     }
 
@@ -110,6 +116,7 @@ public class ObjectController {
     @PatchMapping("/api/v1/links/{id}")
     @PreAuthorize("hasAuthority('objects:write')")
     public LinkService.Link updateLink(@PathVariable UUID id, @RequestBody JsonNode properties) {
+        requireLink(id);
         return links.update(id, properties, ChangeSource.USER);
     }
 
@@ -117,6 +124,13 @@ public class ObjectController {
     @PreAuthorize("hasAuthority('objects:write')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void unlink(@PathVariable UUID id) {
+        requireLink(id);
         links.delete(id, ChangeSource.USER);
+    }
+
+    private void requireLink(UUID id) {
+        LinkService.Link link = links.get(id);
+        reader.requireWrite(null, link.sourceId(), List.of());
+        reader.requireVisible(link.targetId());
     }
 }

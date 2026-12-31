@@ -23,7 +23,7 @@ import java.util.UUID;
 
 /**
  * API keys: opaque, hashed at rest, limited to explicit scopes. A scope is the value of a
- * {@link Permission}; a key never gets more than its creator has.
+ * {@link Permission}; a key never gets more than its creator has, and shows the same data.
  */
 @Service
 @RequiredArgsConstructor
@@ -52,10 +52,10 @@ public class ApiKeyService {
         }
         TenantBoundSecret secret = TenantBoundSecret.create(PREFIX, TenantContext.getTenantId());
         UUID id = jdbc.queryForObject("""
-                INSERT INTO api_keys (key_prefix, key_hash, name, scopes, expires_at, created_by)
-                VALUES (?, ?, ?, ?::jsonb, ?, ?) RETURNING id
+                INSERT INTO api_keys (key_prefix, key_hash, name, scopes, expires_at, created_by, data_profile_id)
+                VALUES (?, ?, ?, ?::jsonb, ?, ?, (SELECT data_profile_id FROM tenant_users WHERE email = ?)) RETURNING id
                 """, UUID.class, secret.hint(), secret.hash(), name, mapper.writeValueAsString(granted),
-                expiresAt, TenantContext.getCurrentUser());
+                expiresAt, TenantContext.getCurrentUser(), TenantContext.getCurrentUser());
         audit.record("SECURITY", "API_KEY_CREATED", "api_key", id, java.util.Map.of("name", name, "scopes", granted));
         return new CreatedKey(find(id), secret.value());
     }

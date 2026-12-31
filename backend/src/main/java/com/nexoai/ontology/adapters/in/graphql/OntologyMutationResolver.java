@@ -1,6 +1,7 @@
 package com.nexoai.ontology.adapters.in.graphql;
 
 import com.nexoai.ontology.adapters.in.graphql.OntologyQueryResolver.ActionTypeView;
+import com.nexoai.ontology.core.access.ObjectReader;
 import com.nexoai.ontology.core.action.ActionEngine;
 import com.nexoai.ontology.core.action.ActionResult;
 import com.nexoai.ontology.core.action.ActionType;
@@ -30,26 +31,30 @@ public class OntologyMutationResolver {
 
     private final ActionEngine actions;
     private final ObjectWriter writer;
+    private final ObjectReader reader;
     private final LinkService links;
     private final InputMapper input;
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:write')")
     public ObjectView createObject(@Argument String objectType, @Argument Map<String, Object> properties) {
-        return ObjectView.of(writer.create(objectType, input.json(properties), ChangeSource.USER));
+        reader.requireWrite(objectType, null, properties.keySet());
+        return ObjectView.of(reader.shown("create", writer.create(objectType, input.json(properties), ChangeSource.USER)));
     }
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:write')")
     public ObjectView updateObject(@Argument UUID objectId, @Argument Map<String, Object> properties,
                                    @Argument Integer expectedVersion) {
-        return ObjectView.of(writer.update(objectId, input.json(properties),
-                expectedVersion == null ? null : expectedVersion.longValue(), ChangeSource.USER));
+        reader.requireWrite(null, objectId, properties.keySet());
+        return ObjectView.of(reader.shown("change", writer.update(objectId, input.json(properties),
+                expectedVersion == null ? null : expectedVersion.longValue(), ChangeSource.USER)));
     }
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:delete')")
     public boolean deleteObject(@Argument UUID objectId, @Argument Integer expectedVersion) {
+        reader.requireWrite(null, objectId, List.of());
         writer.delete(objectId, expectedVersion == null ? null : expectedVersion.longValue(), ChangeSource.USER);
         return true;
     }
@@ -57,12 +62,16 @@ public class OntologyMutationResolver {
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:write')")
     public LinkService.Link createLink(@Argument String linkType, @Argument UUID sourceId, @Argument UUID targetId, @Argument Map<String, Object> properties) {
+        reader.requireWrite(null, sourceId, List.of());
+        reader.requireVisible(targetId);
         return links.create(linkType, sourceId, targetId, properties == null ? null : input.json(properties), ChangeSource.USER);
     }
 
     @MutationMapping
     @PreAuthorize("hasAuthority('objects:write')")
     public boolean deleteLink(@Argument String linkType, @Argument UUID sourceId, @Argument UUID targetId) {
+        reader.requireWrite(null, sourceId, List.of());
+        reader.requireVisible(targetId);
         links.delete(linkType, sourceId, targetId, ChangeSource.USER);
         return true;
     }
@@ -71,6 +80,7 @@ public class OntologyMutationResolver {
     @PreAuthorize("hasAuthority('actions:execute')")
     public ActionResultView executeAction(@Argument String actionType, @Argument UUID objectId,
                                           @Argument Map<String, Object> params) {
+        reader.requireWrite(actions.targetOf(actionType), objectId, params.keySet());
         return ActionResultView.of(actions.execute(actionType, objectId, input.json(params)));
     }
 

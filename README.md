@@ -17,7 +17,7 @@ The user interface is at <http://localhost:3005>. To create the first workspace 
 `.env` before the start. Otherwise, the operator from `.env` creates workspaces, see [permissions](docs/permissions.md).
 
 In a new workspace, open *Schema → Templates* and install one, or define your own object types. Every setting is explained
-in [`.env.example`](.env.example). Keep a copy of `NEXO_ENCRYPTION_KEY`: without it, stored credentials are lost.
+in [`.env.example`](.env.example). Keep a copy of `NEXO_ENCRYPTION_KEY`: without it, stored credentials and encrypted values are lost.
 
 ## Use the API
 
@@ -80,7 +80,7 @@ mutation {
 | **Agent** | Answers with the tools of the platform. Changes are proposals that a person confirms |
 | **Workflows and approvals** | [What happens by itself](docs/workflows.md), actions that need a second person, and [states](docs/lifecycle.md) that objects go through |
 | **Access** | [Roles, API keys and permissions](docs/permissions.md); the database itself [keeps workspaces apart](docs/adr/0001-tenant-isolation.md) |
-| **Privacy** | [Erasure of a person](docs/privacy.md), [export](docs/export.md) and an audit trail. Clinical data is refused unless [conditions are met](docs/adr/0005-medical-data.md) |
+| **Privacy** | Identifying values are [encrypted](docs/adr/0006-field-encryption.md), and an [access log](docs/access-log.md) shows who read them. [Data profiles](docs/adr/0007-data-profiles.md) hide fields or objects from some people. [Erasure of a person](docs/privacy.md), [export](docs/export.md) and an audit trail. Clinical data is refused unless [conditions are met](docs/adr/0005-medical-data.md) |
 
 [`ingest/`](ingest/README.md) loads companies and figures from SEC EDGAR, FRED and Finnhub. Read
 [the terms of the sources](docs/data-sources.md) first. Nothing in this software is investment or medical advice.

@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { api } from './http'
-import type { Json, LinkType, Metric, ObjectType, Properties, PropertyType } from './types'
+import type { DataProfile, Json, LinkType, Metric, ObjectType, Properties, PropertyType } from './types'
 
 export const useObjectTypes = () => useQuery({ queryKey: ['schema', 'types'], queryFn: () => api<ObjectType[]>('/api/v1/ontology/object-types'), select: types => [...types].sort((a, b) => a.displayName.localeCompare(b.displayName)) })
 export const useLinkTypes = () => useQuery({ queryKey: ['schema', 'links'], queryFn: () => api<LinkType[]>('/api/v1/ontology/link-types') })
+export const useDataProfiles = (enabled: boolean) => useQuery({ queryKey: ['data-profiles'], queryFn: () => api<DataProfile[]>('/api/v1/data-profiles'), enabled })
 export const useMetrics = (objectType?: string) => useQuery({ queryKey: ['schema', 'metrics', objectType], queryFn: () => api<Metric[]>('/api/v1/metrics', { query: { objectType } }), enabled: objectType !== '' })
 
 const OPERATORS = { EQUALS: 'is', NOT_EQUALS: 'is not', CONTAINS: 'contains', GREATER_THAN: '>', GREATER_OR_EQUAL: '≥', LESS_THAN: '<', LESS_OR_EQUAL: '≤', IS_NULL: 'is empty' } as const
