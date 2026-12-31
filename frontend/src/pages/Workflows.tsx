@@ -33,7 +33,7 @@ export function WorkflowEditor({ workflow, onClose }: { workflow?: WorkflowDefin
   const save = useMutation({
     mutationFn: async () => {
       let body: Json
-      try { body = JSON.parse(text) as Json } catch (e) { throw new Error(`This is not valid JSON: ${(e as Error).message}`) }
+      try { body = JSON.parse(text) as Json } catch (e) { throw new Error(`This is not valid JSON: ${(e as Error).message}`, { cause: e }) }
       return api<WorkflowDefinition>(workflow ? `/api/v1/workflows/${workflow.id}` : '/api/v1/workflows', { method: workflow ? 'PUT' : 'POST', body })
     },
     onSuccess: w => { queries.invalidateQueries({ queryKey: ['workflows'] }); onClose(); navigate(`/workflows/${w.id}`) },

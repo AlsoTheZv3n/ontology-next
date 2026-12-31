@@ -53,7 +53,7 @@ export function readProperties(form: HTMLFormElement, properties: PropertyType[]
     try {
       changed[p.apiName] = text === '' ? null : parse(p.dataType, text)
     } catch (e) {
-      throw new Error(`${p.displayName}: ${(e as Error).message}`)
+      throw new Error(`${p.displayName}: ${(e as Error).message}`, { cause: e })
     }
   }
   return changed
