@@ -1,0 +1,4 @@
+# Invented values that only the tests use. Without the commit, so that they still match after a rebase.
+backend/src/test/java/com/nexoai/ontology/core/security/SecretsGuardTest.java:generic-api-key:16
+backend/src/test/resources/application-test.yml:generic-api-key:5
+backend/src/test/resources/application-test.yml:generic-api-key:8
